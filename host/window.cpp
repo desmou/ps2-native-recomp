@@ -714,6 +714,15 @@ void mouse_stick_value(std::uint8_t &x, std::uint8_t &y) {
     y = level(g_keys.mouse_invert & 2 ? -g_mouse_vy : g_mouse_vy);
 }
 
+// Alt+Enter switches full screen, as F11 does. Its Enter is not the game's (Enter is Cross): while Alt is held, and from Alt+Enter
+// until Enter is let go, Enter counts as up.
+std::atomic<bool> g_enter_taken{false};
+bool alt_enter(const SDL_KeyboardEvent &k) {
+    const bool yes = (k.keysym.scancode == SDL_SCANCODE_RETURN || k.keysym.scancode == SDL_SCANCODE_KP_ENTER) && (k.keysym.mod & KMOD_ALT);
+    if (yes) g_enter_taken = true;
+    return yes;
+}
+
 // the keyboard and the mouse as the first controller
 void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
     static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -722,7 +731,10 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
     const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
     const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
     const Uint32 now = SDL_GetTicks();
+    if (g_enter_taken && !keys[SDL_SCANCODE_RETURN] && !keys[SDL_SCANCODE_KP_ENTER]) g_enter_taken = false;
+    const bool enter_taken = g_enter_taken || keys[SDL_SCANCODE_LALT] || keys[SDL_SCANCODE_RALT];
     const auto down = [&](int input) {
+        if (enter_taken && (input == SDL_SCANCODE_RETURN || input == SDL_SCANCODE_KP_ENTER)) return false;
         switch (input) {
         case keymap::kMouseLeft: return (mouse & SDL_BUTTON_LMASK) != 0;
         case keymap::kMouseMiddle: return (mouse & SDL_BUTTON_MMASK) != 0;
@@ -1253,7 +1265,7 @@ bool menu_event(const SDL_Event &e) {
         case SDL_SCANCODE_LEFT: case SDL_SCANCODE_A: side(-1); break;
         case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_D: side(1); break;
         case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE:
-            if (!e.key.repeat) menu_command(g_menu.choose(), 1);
+            if (!e.key.repeat) menu_command(alt_enter(e.key) ? Command::fullscreen : g_menu.choose(), 1);
             break;
         case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE:
             if (!e.key.repeat) back(k == SDL_SCANCODE_ESCAPE ? "Esc" : "Backspace");
@@ -1381,7 +1393,7 @@ void poll() {
             close_menu("the window was closed");  // a game that waits for the menu must go on to see the halt
         }
         if (menu_event(e)) continue;
-        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
+        if (e.type == SDL_KEYDOWN && !e.key.repeat && (e.key.keysym.scancode == SDL_SCANCODE_F11 || alt_enter(e.key))) toggle_fullscreen();
         // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
         // host/keymap.cpp); a help key of the player's own shows the key card at once
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
