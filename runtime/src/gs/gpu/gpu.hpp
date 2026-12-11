@@ -5,6 +5,10 @@
 #include <cstdint>
 #include <vector>
 
+namespace ps2::gs::fg {
+struct Boundary;
+}
+
 namespace ps2::gs::gpu {
 
 enum class Mode { off, mirror, primary };
@@ -54,6 +58,12 @@ bool attach_surface(const SurfaceTarget &target);
 void resize_surface(std::uint32_t width, std::uint32_t height);
 bool has_surface();
 bool present(const DisplaySource &src);
+// Pictures between the game's pictures (../framegen.hpp). frame_boundary: the end of a picture, before it is shown or read (null: nothing
+// was recorded). show_due: shows the pictures whose time has come (with `wait`, all that wait, each at its time). next_due_ms: how long
+// until the next one, negative when none waits. All on the drawing thread.
+void frame_boundary(const fg::Boundary *boundary, const DisplaySource &src, std::uint32_t frame, double posted_ms);
+void show_due(bool wait);
+double next_due_ms();
 std::uint32_t scale();
 void set_scale(std::uint32_t s);
 double busy_ms();

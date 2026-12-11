@@ -12,4 +12,9 @@ std::uint32_t video_options();
 inline constexpr std::uint32_t kMaxVideoScale = 6;
 void set_video_scale(std::uint32_t scale);
 std::uint32_t video_scale();
+// The rate to show, in pictures a second. 0 (or anything up to the game's own 60) shows the game's pictures as they come; 120, 180 and 240
+// show pictures made between them as well (runtime/src/gs/framegen.hpp). PS2_FPS sets it at the start.
+inline constexpr std::uint32_t kMaxVideoFps = 480;
+void set_video_fps(std::uint32_t fps);
+std::uint32_t video_fps();
 }

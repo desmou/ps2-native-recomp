@@ -1,4 +1,5 @@
 #include "dmac.hpp"
+#include "gs/framegen.hpp"
 #include "gs/gif.hpp"
 #include "vif.hpp"
 #include "vu_micro.hpp"
@@ -556,6 +557,8 @@ bool request_state_operation(bool loading, const char *path, void (*complete)(bo
 void set_video_options(std::uint32_t options) { g_video_options.store(options, std::memory_order_relaxed); }
 std::uint32_t video_options() { return g_video_options.load(std::memory_order_relaxed); }
 void set_video_scale(std::uint32_t scale) { g_video_scale.store(scale, std::memory_order_relaxed); }
+void set_video_fps(std::uint32_t fps) { gs::fg::set_target(static_cast<int>(std::min(fps, kMaxVideoFps))); }
+std::uint32_t video_fps() { return static_cast<std::uint32_t>(gs::fg::target()); }
 std::uint32_t video_scale() { return g_video_scale.load(std::memory_order_relaxed); }
 
 namespace {
@@ -1416,7 +1419,12 @@ Rendered render_pending(bool surface, const std::function<void(const std::uint32
     }, budget_ms);
 }
 
-void wait_render_work(int timeout_ms) { gs::queue::render().wait_for_work(timeout_ms); }
+void wait_render_work(int timeout_ms) {
+    // a picture made between the game's is due before that: wait only until shortly before it (render_pending shows it at its time)
+    if (const double due = gs::next_present_ms(); due >= 0.0) timeout_ms = std::min(timeout_ms, static_cast<int>(due - 1.5));
+    if (timeout_ms <= 0) return;
+    gs::queue::render().wait_for_work(timeout_ms);
+}
 void wake_render_thread() { gs::queue::render().wake(); }
 bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) { return gs::copy_frame(rgba, width, height); }
 
