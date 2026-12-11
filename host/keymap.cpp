@@ -279,8 +279,8 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         }
         if (name == "scale") {
             const std::string v = squash(value);
-            if (v == "1" || v == "2" || v == "3" || v == "4") config.scale = v[0] - '0';
-            else bad("scale is 1, 2, 3 or 4, ignored");
+            if (v.size() == 1 && v[0] >= '1' && v[0] <= '6') config.scale = v[0] - '0';
+            else bad("scale is 1 to 6, ignored");
             continue;
         }
         if (name == "sharp2d") {
@@ -387,7 +387,7 @@ std::string default_file_text() {
         "#   soft          a smooth blend, like an old TV\n"
         "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
         "look = " + std::string(look_word(kDefaultLook)) + "\n"
-        "\n# The inner resolution: 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Used when the game\n"
+        "\n# The inner resolution: 1 to 6 times the console's (sharper, and more work for the graphics chip; 5 fills a 4K screen). Used when the game\n"
         "# starts; the quick menu (F1) writes it here. The environment variable PS2_SCALE, when it is set, wins over this line.\n"
         "# scale = 1\n"
         "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"

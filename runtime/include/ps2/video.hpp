@@ -8,6 +8,8 @@ namespace ps2 {
 // bit 1: soft enlargement (a smooth blend everywhere) instead of the sharp one (hard pixels, only their borders blend).
 void set_video_options(std::uint32_t options);
 std::uint32_t video_options();
+// The largest inner resolution: 6 times the console's (640 x 448 becomes 3840 x 2688, enough for a 4K screen in 4:3 and 16:9).
+inline constexpr std::uint32_t kMaxVideoScale = 6;
 void set_video_scale(std::uint32_t scale);
 std::uint32_t video_scale();
 }

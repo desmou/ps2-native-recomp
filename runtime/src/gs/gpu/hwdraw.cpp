@@ -815,7 +815,7 @@ Stamp stamp_of(const std::uint32_t *r) {
     return t;
 }
 
-// Internal resolution scale (PS2_SCALE, 1..4), 2D sharpening (PS2_SHARP_2D, 0..2), and 2D edge clamp (PS2_SCALE_EDGES).
+// Internal resolution scale (PS2_SCALE, 1..6), 2D sharpening (PS2_SHARP_2D, 0..2), and 2D edge clamp (PS2_SCALE_EDGES).
 std::uint32_t g_live_scale = 1;
 std::uint32_t g_sharp_2d = 1;
 bool g_edge_clamp = true;
