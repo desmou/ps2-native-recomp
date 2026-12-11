@@ -1869,6 +1869,13 @@ bool open_window(bool fullscreen) {
     g_beep_on = no_beep.empty() || no_beep == "0";
     g_pad_log = !pad_log.empty() && pad_log != "0";
     if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+#ifdef _WIN32
+    // A screen set to 150 % or 175 % (the usual for 4K): without these Windows gives the program a surface of the scaled-down size and
+    // stretches it, so the picture never has the screen's own pixels. With them the window keeps its size on the screen (SDL counts
+    // it in points) and the surface has the real pixels (SDL_GetWindowSizeInPixels). The environment variables of the same names win.
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "1");
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
