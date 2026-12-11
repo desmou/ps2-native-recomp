@@ -5174,7 +5174,7 @@ bool init(Mode m) {
             g_bench.reps = std::clamp<unsigned long long>(reps, 1, 500);
         }
     }
-    if (const char *scale = std::getenv("PS2_SCALE")) g_scale = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(scale)), 1u, 4u);
+    if (const char *scale = std::getenv("PS2_SCALE")) g_scale = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(scale)), 1u, ps2::kMaxVideoScale);
     ps2::set_video_scale(g_scale);
     // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
     // default), 2 sharpest
@@ -6490,7 +6490,7 @@ std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at)
 std::uint32_t scale() { return g_scale; }
 
 void set_scale(std::uint32_t new_scale) {
-    new_scale = std::clamp<std::uint32_t>(new_scale, 1u, 4u);
+    new_scale = std::clamp<std::uint32_t>(new_scale, 1u, ps2::kMaxVideoScale);
     if (new_scale == g_scale || g_mode == Mode::off || !g_device) {
         ps2::set_video_scale(g_scale);
         return;
@@ -6563,7 +6563,7 @@ void set_scale(std::uint32_t new_scale) {
 }
 
 void apply_pending_scale() {
-    const std::uint32_t wanted = std::clamp<std::uint32_t>(ps2::video_scale(), 1u, 4u);
+    const std::uint32_t wanted = std::clamp<std::uint32_t>(ps2::video_scale(), 1u, ps2::kMaxVideoScale);
     if (wanted == g_scale) return;
     // the calling thread (the window's) waits for it either way; with while_busy it takes the window's messages meanwhile (system.hpp)
     if (g_options.while_busy) g_options.while_busy([wanted] { set_scale(wanted); });

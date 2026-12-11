@@ -147,7 +147,8 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
     case Command::load: return "Quick load";
     case Command::look: return "Picture look:  < " + v.look + " >";
     case Command::scale: {
-        const char *label = v.scale_next == 1 ? "1x (480p)" : v.scale_next == 2 ? "2x (720p)" : v.scale_next == 3 ? "3x (1080p)" : "4x (4K)";
+        static const char *const kLabels[] = {"1x (480p)", "2x (720p)", "3x (1080p)", "4x (1440p)", "5x (4K)", "6x (4K, extra smooth)"};
+        const char *label = kLabels[std::clamp(v.scale_next, 1, 6) - 1];
         return std::string("Resolution:  < ") + label + " >";
     }
     case Command::sharp_2d: {
