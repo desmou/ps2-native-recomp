@@ -135,6 +135,8 @@ void post_present();
 std::uint32_t present_frame();  // the emulation frame the picture that is being presented belongs to (drawing thread)
 Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_present, double budget_ms);
 double gpu_busy_ms();
+// Milliseconds until the drawing thread is to show the next picture made between the game's (framegen.hpp); negative: none waits.
+double next_present_ms();
 std::uint64_t primitives_drawn();
 void stats();
 

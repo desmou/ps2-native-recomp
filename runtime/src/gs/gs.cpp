@@ -1,5 +1,6 @@
 #include "gs.hpp"
 
+#include "framegen.hpp"
 #include "gif.hpp"
 #include "queue.hpp"
 #include "raster.hpp"
@@ -633,6 +634,7 @@ void render_reset() {
     std::memset(&g_state, 0, sizeof g_state);
     std::memset(g_memory, 0, sizeof g_memory);
     ++g_setup_generation;
+    fg::forget();
     g_transfer = Transfer{};
     g_primitives = 0;
     raster::reset();
@@ -858,6 +860,7 @@ void transfer(const State &s, std::uint64_t dir) {
     const int needed = prim == 0 ? 1 : (prim == 1 || prim == 2 || prim == 6) ? 2 : prim == 7 ? 1 : 3;
     if (s.count < needed) return;
     if (draw) {
+        fg::add_prim(prim, needed);
         if (!trace::any() || trace::draw(s, needed)) {
             if (cpu_raster()) raster::draw(s, s.queue, needed);
 #ifdef PS2_GPU
@@ -866,6 +869,7 @@ void transfer(const State &s, std::uint64_t dir) {
         }
         ++g_primitives;
     }
+    fg::rotate(prim);
     switch (prim) {
     case 2:
         s.queue[0] = s.queue[1];
@@ -904,6 +908,7 @@ void transfer(const State &s, std::uint64_t dir) {
     std::memcpy(&v.t, &tbits, 4);
     v.u = static_cast<std::uint32_t>(s.uv) & 0x3FFFu;
     v.v = static_cast<std::uint32_t>(s.uv >> 16) & 0x3FFFu;
+    fg::add_vertex(s, s.count - 1);
     kick(draw);
 }
 
@@ -1171,6 +1176,7 @@ template <bool Xyzf>
         std::memcpy(&v.t, &tbits, 4);
         v.u = static_cast<std::uint32_t>(s.uv) & 0x3FFFu;
         v.v = static_cast<std::uint32_t>(s.uv >> 16) & 0x3FFFu;
+        fg::add_vertex(s, s.count - 1);
         kick(!adc);
     }
     return triplets * 3u;
@@ -2045,16 +2051,56 @@ void start_thread() {
 }
 
 std::uint32_t g_present_frame = 0;
+// When the game's thread handed each of its last pictures to the drawing thread (the steady clock, in milliseconds): the clock the
+// pictures made between them are timed by.
+std::atomic<double> g_posted_ms[16];
+
+double steady_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 std::uint32_t present_frame() { return g_present_frame; }
 
 void post_present() {
     const DisplayRegs regs = display_regs();
+    g_posted_ms[frame_count() & 15].store(steady_ms(), std::memory_order_relaxed);
     queue::post(queue::kPresent, static_cast<std::uint32_t>(frame_count()), 0, &regs, sizeof regs);
     ++g_posted_presents;
     queue::stats_vblank(static_cast<std::uint32_t>(frame_count()), g_posted_presents - g_presented.load(), kernel::pace_pictures(),
                         kernel::pace_refreshes(), kernel::pace_copies());   // PS2_WAIT_STATS only
     for (std::uint32_t done = g_presented.load(); g_posted_presents - done > 2; done = g_presented.load()) queue::wait(g_presented, done, queue::Wait::Present);
+}
+
+// The end of a picture on the drawing thread, before it is shown or read: the shapes recorded since the last one are matched with the
+// picture before, for the pictures made between the game's (framegen.hpp).
+static void frame_boundary(const DisplayRegs &r) {
+#ifdef PS2_GPU
+    if (!gpu_on()) return;
+    const int circuit = (r.pmode & 2u) ? 1 : (r.pmode & 1u) ? 0 : -1;
+    gpu::DisplaySource src{};
+    fg::Boundary boundary;
+    bool recorded = false;
+    if (circuit >= 0) {
+        const std::uint64_t fb = r.dispfb[circuit], disp = r.display[circuit];
+        const std::uint32_t magh = (static_cast<std::uint32_t>(disp >> 23) & 0xFu) + 1;
+        const std::uint32_t width = ((static_cast<std::uint32_t>(disp >> 32) & 0xFFFu) + 1) / magh, height = display_height(disp, r.smode2);
+        src = gpu::DisplaySource{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
+                                 static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, width, height, (r.smode2 & 3u) == 3u,
+                                 display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
+        recorded = fg::end_picture(src.fbp, src.dbx, src.dby, width, height, boundary);
+    } else {
+        fg::forget();
+    }
+    gpu::frame_boundary(recorded ? &boundary : nullptr, src, g_present_frame, g_posted_ms[g_present_frame & 15].load(std::memory_order_relaxed));
+#else
+    (void)r;
+#endif
+}
+
+double next_present_ms() {
+#ifdef PS2_GPU
+    return gpu_on() ? gpu::next_due_ms() : -1.0;
+#else
+    return -1.0;
+#endif
 }
 
 Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_present, double budget_ms) {
@@ -2074,6 +2120,9 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
     const bool hitch_on = hitch::on();
     trip::serve_all();
     for (std::uint32_t n = 1; queue::render().peek(h, payload); ++n) {
+#ifdef PS2_GPU
+        gpu::show_due(false);  // a picture made between the game's whose time has come
+#endif
         trip::serve_all();  // a thread that touched a depth download's memory waits for its bytes
         if (!(n & 7u) && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > budget_ms) return Rendered::busy;
         bool presented = false;
@@ -2099,6 +2148,7 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
             DisplayRegs regs;
             std::memcpy(&regs, payload, sizeof regs);
             g_present_frame = h.arg0;
+            frame_boundary(regs);
             on_present(regs);
             presented = true;
             break;
@@ -2181,6 +2231,10 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
             return Rendered::presented;
         }
     }
+#ifdef PS2_GPU
+    // nothing to draw: a picture that is due within two milliseconds is waited for here, a later one after the caller's wait (next_present_ms)
+    if (const double due = gpu::next_due_ms(); due >= 0.0 && due < 2.0) gpu::show_due(true);
+#endif
     return Rendered::idle;
 }
 
@@ -2318,6 +2372,7 @@ void serve_state(const void *payload) {
     } catch (const std::exception &e) {
         g_state_error = e.what();
     }
+    fg::forget();  // a loaded state's pictures do not follow the ones before
     g_state_done.fetch_add(1);
     queue::notify(g_state_done);
 }

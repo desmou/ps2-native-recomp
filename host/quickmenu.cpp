@@ -107,11 +107,11 @@ constexpr const char *kFont[95] = {
     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
 };
 
-constexpr int kEntries = 11;
-constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale,
+constexpr int kEntries = 12;
+constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale, Command::fps,
                                          Command::sharp_2d, Command::overscan,   Command::fullscreen, Command::keys, Command::change_keys, Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "F11", "", "", ""};
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "F11", "", "", ""};
 constexpr int kVisibleRows = 11;  // lines of the keys page shown at once; the page scrolls
 constexpr int kKeysPageChars = 58;
 
@@ -151,6 +151,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
         const char *label = kLabels[std::clamp(v.scale_next, 1, 6) - 1];
         return std::string("Resolution:  < ") + label + " >";
     }
+    case Command::fps: return std::string("Frame rate:  < ") + (v.fps > 0 ? std::to_string(v.fps) + " (made between the game's)" : std::string("the game's own")) + " >";
     case Command::sharp_2d: {
         static const char *const kNames[] = {"soft", "sharp", "sharpest"};
         const auto name = [](int n) { return kNames[n >= 0 && n <= 2 ? n : 1]; };
@@ -245,7 +246,7 @@ Command Menu::choose() {
 Command Menu::side() const {
     if (page_ == Page::keys) return Command::none;
     const Command c = kCommands[selected_];
-    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::overscan || c == Command::fullscreen ? c : Command::none;
+    return c == Command::look || c == Command::scale || c == Command::fps || c == Command::sharp_2d || c == Command::overscan || c == Command::fullscreen ? c : Command::none;
 }
 
 bool Menu::select_at(int x, int y) {

@@ -161,6 +161,8 @@ std::string with_look(const std::string &file_text, int look) { return with_line
 
 std::string with_scale(const std::string &file_text, int scale) { return with_line(file_text, "scale", "scale = " + std::to_string(scale)); }
 
+std::string with_fps(const std::string &file_text, int fps) { return with_line(file_text, "fps", "fps = " + (fps > 0 ? std::to_string(fps) : std::string("off"))); }
+
 const char *sharp_2d_word(int sharp) {
     static const char *const kWords[] = {"soft", "sharp", "sharpest"};
     return kWords[sharp >= 0 && sharp <= 2 ? sharp : 1];
@@ -283,6 +285,14 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else bad("scale is 1 to 6, ignored");
             continue;
         }
+        if (name == "fps") {
+            const std::string v = squash(value);
+            const int n = std::atoi(v.c_str());
+            if (v == "off" || v == "0" || v == "50" || v == "60") config.fps = 0;
+            else if (n >= 70 && n <= 480) config.fps = n;
+            else bad("fps is off, 120, 180 or 240, ignored");
+            continue;
+        }
         if (name == "sharp2d") {
             const std::string v = squash(value);
             int found = -1;
@@ -390,6 +400,10 @@ std::string default_file_text() {
         "\n# The inner resolution: 1 to 6 times the console's (sharper, and more work for the graphics chip; 5 fills a 4K screen). Used when the game\n"
         "# starts; the quick menu (F1) writes it here. The environment variable PS2_SCALE, when it is set, wins over this line.\n"
         "# scale = 1\n"
+        "\n# The frame rate shown: off is the game's own (60 pictures a second, or 30); 120, 180 or 240 show pictures made between the\n"
+        "# game's as well, for a screen that refreshes that fast (the game itself runs as before, and its picture comes about a hundredth of a\n"
+        "# second later). The quick menu (F1) writes it here. The environment variable PS2_FPS, when it is set, wins over this line.\n"
+        "# fps = off\n"
         "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
         "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
         "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"

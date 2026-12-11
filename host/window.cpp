@@ -160,6 +160,8 @@ bool g_block_input[2] = {};
 int g_stick_step[2] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
 // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
 int g_scale_now = 1, g_scale_next = 1;
+int g_fps = 0;  // the rate shown: 0 the game's own, else 120, 180, 240 (ps2::set_video_fps)
+bool no_limit();
 bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
 constexpr int kMaxScale = static_cast<int>(ps2::kMaxVideoScale);
 // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
@@ -912,6 +914,7 @@ void menu_paint(bool show_again = true) {
         v.scale_now = g_scale_now;
         v.scale_next = g_scale_next;
         v.scale_locked = false;
+        v.fps = g_fps;
         v.sharp_now = g_sharp_now;
         v.sharp_next = g_sharp_next;
         v.sharp_locked = g_sharp_locked;
@@ -1100,6 +1103,23 @@ void menu_command(quickmenu::Command c, int step) {
         set_notice("Resolution " + std::to_string(g_scale_next) + "x" + (g_scale_locked ? " (PS2_SCALE still sets the next start)" : ""));
         std::fprintf(stderr, "[menu] resolution switched live to %dx\n", g_scale_next);
         break;
+    case Command::fps: {
+        if (no_limit()) {  // no time between the game's pictures to show more in
+            set_notice("Frame rate: the game's own while the speed limit is off (PS2_NO_LIMIT)");
+            break;
+        }
+        static const int kRates[] = {0, 120, 180, 240};
+        int at = 0;
+        for (int i = 0; i < 4; ++i)
+            if (kRates[i] == g_fps) at = i;
+        g_fps = kRates[(at + step + 4) % 4];
+        ps2::set_video_fps(static_cast<std::uint32_t>(g_fps));
+        g_keys.fps = g_fps;
+        rewrite_keys_file([](const std::string &t) { return keymap::with_fps(t, g_fps); }, "frame rate");
+        set_notice(g_fps ? "Frame rate " + std::to_string(g_fps) : std::string("Frame rate: the game's own"));
+        std::fprintf(stderr, "[menu] frame rate %d\n", g_fps);
+        break;
+    }
     case Command::sharp_2d:
         if (g_sharp_locked) {
             set_notice("Text and menus are set by PS2_SHARP_2D; remove it to choose here");
@@ -1911,6 +1931,13 @@ bool open_window(bool fullscreen) {
     g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, kMaxScale);
     g_scale_next = g_scale_now;
     ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
+    // The rate shown the same way: PS2_FPS when it is set, else the 'fps' line of keys.ini, else the game's own (gpu.cpp reads PS2_FPS at its start)
+    if (ps2::os::env("PS2_FPS").empty() && g_keys.fps >= 0) ps2::os::set_env("PS2_FPS", std::to_string(g_keys.fps));
+    if (no_limit()) ps2::os::set_env("PS2_FPS", "0");  // with the speed limit off there is no time between the game's pictures
+    g_fps = std::atoi(ps2::os::env("PS2_FPS").c_str());
+    g_fps = g_fps >= 70 ? std::min(g_fps, static_cast<int>(ps2::kMaxVideoFps)) : 0;
+    ps2::set_video_fps(static_cast<std::uint32_t>(g_fps));
+    if (g_fps) std::fprintf(stderr, "[video] frame rate %d: pictures are made between the game's\n", g_fps);
     // the 2D art filter the same way: PS2_SHARP_2D, else the 'sharp_2d' line of keys.ini, else sharp (gpu.cpp reads it at its start)
     g_sharp_locked = !ps2::os::env("PS2_SHARP_2D").empty();
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));

@@ -3,6 +3,7 @@
 #include "overlay.hpp"
 #include "setup.hpp"
 #include "tiles.hpp"
+#include "../framegen.hpp"
 #include "ps2/hitch.hpp"
 #include "ps2/os.hpp"
 #include "ps2/system.hpp"
@@ -3889,6 +3890,13 @@ void bench_capture() {
 }
 
 // Browsers copy writes above about 1 MiB through a slower path, so large uploads go in pieces.
+// The pictures between the game's pictures (framegen.inc, further down): their passes go after the frame's drawing work.
+namespace fgpu {
+void encode(WGPUCommandEncoder enc);
+bool pending();
+void reset();
+}
+
 void submit(WGPUTextureView present_view = nullptr) {
     const auto write_blit = [] {  // present()'s parameters, when this submit does not hand them to the job
         if (!post::g_blit_pending) return;
@@ -3896,7 +3904,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         wt::write(g_queue, g_blit_params, 0, post::g_blit, sizeof post::g_blit);
         post::g_blit_pending = false;
     };
-    if (g_commands.empty() && !present_view
+    if (g_commands.empty() && !present_view && !fgpu::pending()
         && !(g_live && hw::live_pending())
         ) {
         write_blit();
@@ -4019,6 +4027,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         wgpuCommandEncoderResolveQuerySet(enc, g_queries, 0, 2, g_query_resolve, 0);
         wgpuCommandEncoderCopyBufferToBuffer(enc, g_query_resolve, 0, g_query_read, 0, 16);
     }
+    if (fgpu::pending()) fgpu::encode(enc);
     if (present_view) {
         wt::Scope s(wt::kRenderPass);
         encode_present(enc, present_view, nullptr);
@@ -5172,6 +5181,10 @@ bool init(Mode m) {
     }
     if (const char *scale = std::getenv("PS2_SCALE")) g_scale = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(scale)), 1u, ps2::kMaxVideoScale);
     ps2::set_video_scale(g_scale);
+    {
+        const std::string fps = os::env("PS2_FPS");  // the rate to show: pictures made between the game's (../framegen.hpp)
+        ps2::set_video_fps(fps.empty() ? ps2::video_fps() : static_cast<std::uint32_t>(std::max(0, std::atoi(fps.c_str()))));
+    }
     // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
     // default), 2 sharpest
     if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
@@ -5199,7 +5212,7 @@ bool init(Mode m) {
     g_tables = make_buffer(tables.size() * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
     wgpuQueueWriteBuffer(g_queue, g_tables, 0, tables.data(), tables.size() * 4);
     g_clut = make_buffer(static_cast<std::uint64_t>(kClutSlots) * kClutEntries * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
-    g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
+    g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 3ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);  // two picture places, and one for a made picture (framegen.inc)
     g_cache = make_buffer(static_cast<std::uint64_t>(kCacheWords) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
     init_tex_overrides();
     const std::uint64_t decoded_words = static_cast<std::uint64_t>(kCachedWords) + kDecodedWords + (g_tex_overrides_enabled ? kDecodedOverrideWords : 0);
@@ -6516,7 +6529,7 @@ void set_scale(std::uint32_t new_scale) {
     if (g_scratch) wgpuBufferRelease(g_scratch);
     if (g_readback) wgpuBufferRelease(g_readback);
     g_vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * g_scale * g_scale, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
-    g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
+    g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 3ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);  // two picture places, and one for a made picture (framegen.inc)
     g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
 
     rebuild_group();
@@ -6539,6 +6552,7 @@ void set_scale(std::uint32_t new_scale) {
     compile_pipelines();
 
     g_have_previous = false;
+    fgpu::reset();
     write_state(base_vram, 1, {});
     if (g_last_src.width > 0 && g_last_src.height > 0 && g_blit_params) {
         const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
@@ -6594,8 +6608,30 @@ void picture_key(const DisplaySource &src, std::uint32_t (&key)[29]) {
     std::memcpy(key, words, sizeof words);
 }
 
+namespace {
+#include "framegen.inc"
+}
+
+void frame_boundary(const fg::Boundary *boundary, const DisplaySource &src, std::uint32_t frame, double posted_ms) {
+    fgpu::g.posted = posted_ms;
+    if (g_mode != Mode::primary || !g_device) return;
+    if (!boundary) {
+        fgpu::g.shown = 0;
+        return;
+    }
+    fgpu::boundary(*boundary, src);
+    if (fg::dump_dir() && !g_surface) fgpu::dump(src, frame);
+}
+
+void show_due(bool wait) {
+    if (!fgpu::g.shots.empty() && g_surface) fgpu::tick(wait ? 2.0 : 0.0);
+}
+
+double next_due_ms() { return fgpu::due_in(); }
+
 bool present(const DisplaySource &src) {
     if (!g_surface) return false;
+    fgpu::settle();  // the pictures of the last one that are still to be shown
     g_last_src = src;
     apply_pending_scale();
     static PresentLog log;
@@ -6649,6 +6685,14 @@ bool present(const DisplaySource &src) {
     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend ? 1u : 0u, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
     post::drain();  // the last picture is presented before this one's acquire
+    // a higher rate than the game's is asked for: this picture and the ones made before it are shown at their times (framegen.inc)
+    if (fgpu::schedule(src, blit, g_have_previous && g_last_width == src.width && g_last_height == src.height)) {
+        ++g_field;
+        g_have_previous = true;
+        g_last_width = src.width;
+        g_last_height = src.height;
+        return true;
+    }
     std::memcpy(post::g_blit, blit, sizeof blit);  // written by the next submit (its job with the submit thread), before the frame's other writes
     post::g_blit_pending = true;
     ++g_field;
