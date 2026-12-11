@@ -2014,6 +2014,14 @@ void resize_window(std::uint32_t width, std::uint32_t height) {
 #endif
 }
 
+void set_vsync(int mode) {
+#ifdef PS2_GPU
+    gpu::set_vsync(mode);
+#else
+    (void)mode;
+#endif
+}
+
 double gpu_busy_ms() {
 #ifdef PS2_GPU
     return gpu::busy_ms();

@@ -30,4 +30,12 @@ float picture_aspect();  // 16/9 or 4/3
 // The pictures given to the screen since the start: the game's own and the ones made between them (the window's title shows their rate).
 void count_picture_shown();
 std::uint64_t pictures_shown();
+// The on-screen frame counter (g_options.fps_counter): the times between the last `max` shown pictures, or between the last `max`
+// frames of the game (its refreshes), in milliseconds, the oldest first. Returns how many there are. rate_now is how many of them
+// came in the last second.
+int frame_intervals(bool shown, float *ms, int max);
+double rate_now(bool shown);
+// How the window waits for the screen (g_options.vsync): 0 fast (no tearing, no waiting), 1 on (waits for the screen's refresh), 2 off
+// (tearing allowed). Takes effect at once; called on the window's thread.
+void set_vsync(int mode);
 }
