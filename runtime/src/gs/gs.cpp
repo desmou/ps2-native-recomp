@@ -730,6 +730,24 @@ void load_clut(std::uint64_t tex0) {
 
 std::uint8_t *memory() { return g_memory; }
 
+namespace trace {
+// PS2_DUMP_GS=<frame>:<file>: the 4 MB of picture memory as they are when that frame starts, written to the file (a measuring aid).
+void dump_memory_at(std::uint64_t frame) {
+    static const std::string spec = ps2::os::env("PS2_DUMP_GS");
+    if (spec.empty()) return;
+    const std::size_t colon = spec.find(':');
+    if (colon == std::string::npos || std::strtoull(spec.c_str(), nullptr, 10) != frame) return;
+#ifdef PS2_GPU
+    if (gpu_on()) gpu::download(g_memory);
+#endif
+    if (std::FILE *f = ps2::os::open(spec.substr(colon + 1).c_str(), "wb")) {
+        std::fwrite(g_memory, 1, kMemorySize, f);
+        std::fclose(f);
+        std::fprintf(stderr, "[gs] picture memory of frame %llu written to %s\n", static_cast<unsigned long long>(frame), spec.substr(colon + 1).c_str());
+    }
+}
+}  // namespace trace
+
 void swizzle_tables(std::vector<std::uint32_t> &out) {
     out.clear();
     for (auto &row : g_off32) out.insert(out.end(), std::begin(row), std::end(row));
@@ -959,8 +977,11 @@ void offset_set(int ctx, std::uint64_t value) {
                  g_path, static_cast<double>(value & 0xFFFFu) / 16.0, static_cast<double>((value >> 32) & 0xFFFFu) / 16.0);
 }
 
+void dump_memory_at(std::uint64_t frame);  // PS2_DUMP_GS (below)
+
 void frame_start(std::uint64_t frame) {
     wide2d::frame_start();
+    dump_memory_at(frame);
     if (spec()) flush();
     g_frame = frame;
     g_number = 0;
