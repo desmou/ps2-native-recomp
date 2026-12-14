@@ -1782,23 +1782,31 @@ WaitLog &waits() {  // made on first use, not when the program loads, so switche
 // thread waited for the window thread and for the sound, shapes drawn, vector programs run by the slow interpreter, sound queued (ms).
 struct FrameLog {
     std::FILE *file = nullptr;
+    bool audio_clock = false;
     std::uint64_t last_counter = 0, last_prims = 0, last_interpreted = 0;
     double last_cpu = 0;
     FrameLog() {
         const std::string path = ps2::os::env("PS2_FRAME_LOG");
         if (!path.empty()) {
             file = ps2::os::open(path, "w");
-            if (file) std::fprintf(file, "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms\n");
+            audio_clock = !ps2::os::env("PS2_AUDIO_HEARD").empty();
+            if (file) std::fprintf(file, "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms%s\n", audio_clock ? " speaker_samples" : "");
         }
     }
     void frame(double wait_window_ms, double wait_sound_ms, double queued_ms) {
         const std::uint64_t now = SDL_GetPerformanceCounter();
         const double cpu = process_cpu_seconds();
         const std::uint64_t prims = ps2::primitives_drawn(), interpreted = ps2::vu1_interpreted_calls();
-        if (last_counter)
-            std::fprintf(file, "%llu %.2f %.2f %.2f %.2f %llu %llu %.0f\n", static_cast<unsigned long long>(ps2::frames_run()),
+        if (last_counter) {
+            std::fprintf(file, "%llu %.2f %.2f %.2f %.2f %llu %llu %.0f", static_cast<unsigned long long>(ps2::frames_run()),
                          static_cast<double>(now - last_counter) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()), (cpu - last_cpu) * 1000.0,
                          wait_window_ms, wait_sound_ms, static_cast<unsigned long long>(prims - last_prims), static_cast<unsigned long long>(interpreted - last_interpreted), queued_ms);
+            if (audio_clock && g_pipe) {
+                const auto sound = g_pipe->stats();
+                std::fprintf(file, " %llu", static_cast<unsigned long long>(sound.played + sound.silence));
+            } else if (audio_clock) std::fputs(" 0", file);
+            std::fputc('\n', file);
+        }
         last_counter = now;
         last_cpu = cpu;
         last_prims = prims;
