@@ -6,6 +6,7 @@
 #include "load_stats.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -21,6 +22,10 @@ std::FILE *g_file = nullptr;
 Reader g_reader;
 Probe g_probe;
 std::uint64_t g_size = 0;
+std::uint32_t g_media_type = 0x14;
+struct MovieExtent { std::uint32_t sector, sectors; bool exact_30; };
+std::vector<MovieExtent> g_movies;
+std::atomic<bool> g_movie_exact_30{false};
 std::uint32_t g_layer1 = 0;
 std::map<std::string, Entry> g_index;
 // A two-layer disc has a file system on each layer, often with the same paths in both. The plain search (cdvdman's sceCdSearchFile,
@@ -154,10 +159,30 @@ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe prob
     g_layer1 = 0;  // a second image without a second layer must not keep the first one's
     g_index.clear();
     g_index1.clear();
+    g_movies.clear();
+    g_movie_exact_30 = false;
     g_indexed = false;
     index_layer(16, 0);
     std::uint8_t pvd[kSector];
     read(16, 1, pvd);
+    // XA keeps its signature in the ISO9660 application-use field after a raw CD is normalized.
+    // A remastered ISO of the verified Contra disc can omit that optional field.
+    const bool contra = find("SLUS_203.06").has_value();
+    g_media_type = std::memcmp(pvd + 1024, "CD-XA001", 8) == 0 || contra ? 0x12 : 0x14;
+    if (contra) {
+        // The opening and endings have 3,000-tick PTS intervals. The bonus movie uses 3,003.
+        // Read the MPEG sequence header from this image so a rebuilt ISO can move any extent.
+        for (const auto &[path, entry] : g_index) {
+            if (!path.ends_with(".PSS") || entry.size < kSector) continue;
+            std::uint8_t first[kSector]{};
+            if (!read(entry.sector, 1, first)) continue;
+            for (unsigned i = 0; i + 8 <= kSector; ++i) {
+                if (std::memcmp(first + i, "\0\0\1\xb3", 4) != 0) continue;
+                g_movies.push_back({entry.sector, 1u + (entry.size - 1u) / kSector, (first[i + 7] & 15u) == 5u});
+                break;
+            }
+        }
+    }
     const std::uint32_t layer0 = u32(pvd + 80);
     for (std::uint32_t s = layer0; s < layer0 + 64 && static_cast<std::uint64_t>(s) * kSector < g_size; ++s) {
         std::uint8_t probe[kSector];
@@ -177,6 +202,8 @@ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe prob
 }
 
 bool is_open() { return static_cast<bool>(g_reader); }
+std::uint32_t media_type() { return g_media_type; }
+bool movie_exact_30() { return g_movie_exact_30.load(std::memory_order_relaxed); }
 
 bool read(std::uint32_t sector, std::uint32_t count, void *out) {
     if (!g_reader) return false;
@@ -185,6 +212,14 @@ bool read(std::uint32_t sector, std::uint32_t count, void *out) {
     if (cost::on()) cost::g_disc_bytes += want;
     const auto started = hitch::on() ? hitch::Clock::now() : hitch::Clock::time_point{};
     const std::size_t got = g_reader(static_cast<std::uint64_t>(sector) * kSector, out, want);
+    if (g_indexed && got) {
+        for (const auto &movie : g_movies) {
+            if (sector >= movie.sector && sector - movie.sector < movie.sectors) {
+                g_movie_exact_30.store(movie.exact_30, std::memory_order_relaxed);
+                break;
+            }
+        }
+    }
     if (hitch::on()) {  // PS2_HITCH_LOG=<ms>: a disc read that held the game up (one third of the limit, since a frame has other work too)
         const double ms = hitch::ms_since(started);
         if (ms > hitch::threshold_ms() / 3) std::fprintf(stderr, "[hitch] disc read of %u sectors at sector %u (%.1f MB) took %.1f ms\n", count, sector, want / 1048576.0, ms);

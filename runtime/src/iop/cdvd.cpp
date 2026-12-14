@@ -209,7 +209,7 @@ void install_cdvd() {
         g_cd.sync_waiters.push_back(current()->id);
         block(c, kWaitHle, 0);
     });
-    def("cdvdman", 12, "sceCdGetDiskType", [](Cpu &c) { c.r[2] = 0x14; });
+    def("cdvdman", 12, "sceCdGetDiskType", [](Cpu &c) { c.r[2] = disc::media_type(); });
     def("cdvdman", 13, "sceCdDiskReady", [](Cpu &c) { c.r[2] = 2; });
     def("cdvdman", 14, "sceCdTrayReq", [](Cpu &c) {
         // Share the tray-check flag with cdvdfsv's EE S-command 5 via cd_tray_req().

@@ -20,6 +20,7 @@ std::uint32_t video_fps();
 // The shape of the shown picture. 16:9 when the player chose widescreen (g_options.widescreen), except while a film plays: a film
 // is made 4:3 and is shown that shape, with black bars at the sides. set_film_playing is fed once a refresh (kernel.cpp).
 void set_film_playing(bool on);
+double field_rate(); // fields per second for the current video mode and movie timebase
 bool film_playing();
 // In widescreen the 2D the game draws over its 3D (status bars, text, menus, portraits) keeps its own shape in the middle 4:3 of the
 // picture (runtime/src/gs/gs.cpp, wide2d), and a picture with no 3D at all (the title, a menu screen) is shown 4:3 like a film.
