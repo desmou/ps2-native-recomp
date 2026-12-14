@@ -238,6 +238,23 @@ int main() {
     button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
     button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
 
+    // The two-button shortcut also works on controllers without a Guide button.
+    button(0, SDL_CONTROLLER_BUTTON_BACK, true);
+    button(0, SDL_CONTROLLER_BUTTON_START, true);
+    check(buttons(poll_state(0)) == 0, "Select then Start opens the menu without reaching the game");
+    button(0, SDL_CONTROLLER_BUTTON_START, false);
+    button(0, SDL_CONTROLLER_BUTTON_BACK, false);
+    button(0, SDL_CONTROLLER_BUTTON_Y, true);
+    check(buttons(poll_state(0)) == 0, "gameplay input is held while the controller shortcut menu is open");
+    button(0, SDL_CONTROLLER_BUTTON_Y, false);
+    button(0, SDL_CONTROLLER_BUTTON_BACK, true);
+    button(0, SDL_CONTROLLER_BUTTON_START, true);
+    button(0, SDL_CONTROLLER_BUTTON_START, false);
+    button(0, SDL_CONTROLLER_BUTTON_BACK, false);
+    button(0, SDL_CONTROLLER_BUTTON_Y, true);
+    check(buttons(poll_state(0)) == (1u << 12), "Select then Start resumes input on the original port");
+    button(0, SDL_CONTROLLER_BUTTON_Y, false);
+
     std::printf("triggers (L2, R2) with pressure\n");
     for (const auto &[sdl, name, bit, index] : {std::tuple{SDL_CONTROLLER_AXIS_TRIGGERLEFT, "LT -> L2", 8, 19}, std::tuple{SDL_CONTROLLER_AXIS_TRIGGERRIGHT, "RT -> R2", 9, 20}}) {
         for (const int value : {1000, 8192, 16384, 32767}) {
