@@ -219,6 +219,7 @@ void dump_frame() {
         std::fwrite(px, 1, 3, f);
     }
     std::fclose(f);
+    std::fprintf(stderr, "[capture] frame %llu at EE cycle %llu\n", static_cast<unsigned long long>(g_frames), static_cast<unsigned long long>(now()));
 }
 
 void apply_presses() {
