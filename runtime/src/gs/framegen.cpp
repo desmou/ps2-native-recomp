@@ -25,7 +25,8 @@ constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr std::size_t kMaxVerts = 4u << 20;  // a picture with more vertices than any game draws is not recorded past this
 constexpr float kMaxMove = 80.0f;            // pixels a vertex may move from one picture to the next and still be the same thing
 constexpr float kMaxTexMove = 1.0f;          // texels its texture coordinate may differ
-constexpr float kOverlayArea = 0.25f;        // an overlay group larger than this part of the picture is an effect over the scene, not a status bar
+constexpr float kOverlayArea = 0.25f;
+constexpr float kEffectArea = 0.10f;         // a see-through group in the scene larger than this (a glow over much of it) keeps the scene's motion        // an overlay group larger than this part of the picture is an effect over the scene, not a status bar
 
 // zclass: how a group meets the depth buffer
 enum : std::uint8_t {
@@ -47,6 +48,7 @@ struct Group {
     bool blend = false, textured = false;
     std::uint16_t sc[4] = {};  // scissor x0, y0, x1, y1, inclusive
     std::uint64_t key = 0;
+    std::uint64_t loose = 0;   // the key without the texture's address (match(): the second look)
     std::int32_t match = -1;   // the group of the picture before that this one is
 };
 
@@ -110,8 +112,14 @@ void begin_group(const State &s) {
     g.zpsm = (static_cast<std::uint32_t>(c.zbuf >> 24) & 0xFu) | 0x30u;
     const bool zmsk = (c.zbuf >> 32) & 1u, zte = (c.test >> 16) & 1u;
     const std::uint32_t ztst = static_cast<std::uint32_t>(c.test >> 17) & 3u;
-    if (zte && ztst == 0) g.zclass = kNever;
-    else if (!zmsk) g.zclass = kDepth;
+    // An alpha test that never passes, its failed pixels keeping the colour only (AFAIL FB_ONLY or RGB_ONLY), writes no depth whatever
+    // ZMSK says: Contra draws its shots, muzzle flashes, sparks and smoke so. Taken for depth writers, they were looked for in a depth
+    // buffer they never wrote and left out of the motion picture, and in a made picture they moved the way of the scene behind them.
+    const bool ate = c.test & 1u;
+    const std::uint32_t atst = static_cast<std::uint32_t>(c.test >> 1) & 7u, afail = static_cast<std::uint32_t>(c.test >> 12) & 3u;
+    const bool colour_only = ate && atst == 0 && (afail == 1 || afail == 3);
+    if ((zte && ztst == 0) || (ate && atst == 0 && afail == 0)) g.zclass = kNever;
+    else if (!zmsk && !colour_only) g.zclass = kDepth;
     else if (!zte || ztst == 1) g.zclass = kOver;
     else g.zclass = kTested;
     g.tbp = g.textured ? static_cast<std::uint32_t>(c.tex0) & 0x3FFFu : kNone;
@@ -139,6 +147,7 @@ void close_groups(Picture &p) {
         g.verts = (last ? static_cast<std::uint32_t>(p.verts.size()) : p.groups[i + 1].first_vert) - g.first_vert;
         g.prims = (last ? static_cast<std::uint32_t>(p.prims.size()) : p.groups[i + 1].first_prim) - g.first_prim;
         g.key = mix(mix(mix(mix(g.prim, g.verts), g.tbp), (static_cast<std::uint64_t>(g.tpsm) << 8) | (g.blend ? 2u : 0u) | (g.textured ? 1u : 0u) | (static_cast<std::uint64_t>(g.zclass) << 4)), g.fbp);
+        g.loose = mix(mix(mix(g.prim, g.verts), (static_cast<std::uint64_t>(g.tpsm) << 8) | (g.blend ? 2u : 0u) | (g.textured ? 1u : 0u) | (static_cast<std::uint64_t>(g.zclass) << 4)), g.fbp);
         g.match = -1;
     }
 }
@@ -159,19 +168,16 @@ float match(Picture &now, const Picture &old, std::uint32_t fbp, bool &moving) {
     std::vector<char> taken(old.groups.size(), 0);
     std::uint64_t total = 0, found = 0;
     float largest = 0.0f;
-    for (std::uint32_t gi = 0; gi < now.groups.size(); ++gi) {
-        Group &g = now.groups[gi];
-        if (g.fbp != fbp || !g.verts) continue;
-        if (g.zclass == kDepth) total += g.verts;
+    // the nearest group of the picture before among `range` that is the same kind of thing (and from the same texture, `same_texture`)
+    const auto nearest = [&](const Group &g, auto range, bool same_texture, float &best_move) {
         const Vert *a = now.verts.data() + g.first_vert;
         std::int32_t best = -1;
-        float best_move = kMaxMove;
-        const auto range = index.equal_range(g.key);
+        best_move = kMaxMove;
         for (auto it = range.first; it != range.second; ++it) {
             const std::uint32_t oi = it->second;
             if (taken[oi]) continue;
             const Group &o = old.groups[oi];
-            if (o.verts != g.verts || o.prim != g.prim || o.tbp != g.tbp || o.zclass != g.zclass) continue;
+            if (o.verts != g.verts || o.prim != g.prim || (same_texture && o.tbp != g.tbp) || o.zclass != g.zclass) continue;
             const Vert *b = old.verts.data() + o.first_vert;
             bool same = true;
             float moves[8];
@@ -190,12 +196,38 @@ float match(Picture &now, const Picture &old, std::uint32_t fbp, bool &moving) {
                 best = static_cast<std::int32_t>(oi);
             }
         }
-        if (best < 0) continue;
+        return best;
+    };
+    const auto take = [&](Group &g, std::int32_t best, float move) {
         g.match = best;
         taken[best] = 1;
-        largest = std::max(largest, best_move);
+        largest = std::max(largest, move);
         if (g.zclass == kDepth) found += g.verts;
+    };
+    for (std::uint32_t gi = 0; gi < now.groups.size(); ++gi) {
+        Group &g = now.groups[gi];
+        if (g.fbp != fbp || !g.verts) continue;
+        if (g.zclass == kDepth) total += g.verts;
+        float move;
+        const std::int32_t best = nearest(g, index.equal_range(g.key), true, move);
+        if (best >= 0) take(g, best, move);
     }
+    // A second look for what was not found, without the texture's address: a game that streams its textures into video memory each
+    // picture puts them somewhere else when one thing more or less is drawn before them. In Contra a player blinking after a hit or an
+    // enemy flashing as it is hit moved the textures of everything drawn after it, nothing was found again, every second picture was
+    // taken for a cut and none was made for it, and the whole scene stood still and went on in turn (a flicker in time with the flash).
+    // The shape, the number of vertices, the texture coordinates and a place nearby still have to agree.
+    std::unordered_multimap<std::uint64_t, std::uint32_t> loose;
+    for (std::uint32_t i = 0; i < old.groups.size(); ++i)
+        if (!taken[i] && old.groups[i].fbp == fbp && old.groups[i].verts) loose.emplace(old.groups[i].loose, i);
+    if (!loose.empty())
+        for (std::uint32_t gi = 0; gi < now.groups.size(); ++gi) {
+            Group &g = now.groups[gi];
+            if (g.fbp != fbp || !g.verts || g.match >= 0) continue;
+            float move;
+            const std::int32_t best = nearest(g, loose.equal_range(g.loose), false, move);
+            if (best >= 0) take(g, best, move);
+        }
     moving = largest > 0.05f;
     return total ? static_cast<float>(found) / static_cast<float>(total) : 0.0f;
 }
@@ -229,12 +261,14 @@ void build(const Picture &now, const Picture &old, std::uint32_t fbp, std::uint3
     };
     for (std::uint32_t gi = 0; gi < now.groups.size(); ++gi) {
         const Group &g = now.groups[gi];
-        if (g.fbp != fbp || !g.prims || g.zclass == kNever || g.zclass == kTested) continue;
+        if (g.fbp != fbp || !g.prims || g.zclass == kNever) continue;
         const std::uint32_t sx0 = g.sc[0], sy0 = g.sc[1], sx1 = std::min<std::uint32_t>(g.sc[2], 2047u), sy1 = std::min<std::uint32_t>(g.sc[3], 2047u);
         if (sx1 < sx0 || sy1 < sy0) continue;
-        if (g.zclass == kOver) {
+        if (g.zclass == kOver || g.zclass == kTested) {
             // a status bar and the like: drawn from a texture of its own and small. A picture laid over the whole scene (a blur, a fade, the
-            // backdrop behind everything) says nothing about what moves where.
+            // backdrop behind everything) says nothing about what moves where. Something see-through in the scene (kTested: a shot, a
+            // flash, a spark) that is not too large marks its pixels (kEffect): left out, it took the motion of the scene behind it, and
+            // Contra's shots in a made picture left the line they fly along (two streams, from two places, at 120 a second).
             if (!g.textured || is_target(g.tbp)) continue;
             float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
             for (std::uint32_t k = 0; k < g.verts; ++k) {
@@ -243,9 +277,9 @@ void build(const Picture &now, const Picture &old, std::uint32_t fbp, std::uint3
             }
             x0 = std::max(x0, static_cast<float>(sx0)), y0 = std::max(y0, static_cast<float>(sy0));
             x1 = std::min({x1, static_cast<float>(sx1 + 1), static_cast<float>(width)}), y1 = std::min({y1, static_cast<float>(sy1 + 1), static_cast<float>(height)});
-            if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > kOverlayArea * screen) continue;
+            if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > (g.zclass == kTested ? kEffectArea : kOverlayArea) * screen) continue;
         }
-        const float kind = g.zclass == kOver ? kOverlay : 0.0f;
+        const float kind = g.zclass == kOver || g.zclass == kTested ? kOverlay : 0.0f;
         const std::uint32_t first = static_cast<std::uint32_t>(out.vertices.size());
         const bool was_moving = out.moving;
         for (std::uint32_t k = 0; k < g.prims; ++k) {
@@ -283,7 +317,14 @@ void build(const Picture &now, const Picture &old, std::uint32_t fbp, std::uint3
         if (!count) continue;
         // an overlay that stands still (or was not found again) only marks its pixels; one that moves is drawn like the rest, in front
         bool mark = false;
-        if (g.zclass == kOver) {
+        if (g.zclass == kTested) {
+            // only a mark: the motion and depth stay the scene's. Its shape is a rectangle, see-through texels and all, so the gather
+            // pass decides each pixel: where the new picture differs from the scene the motion brings there, the effect shows, and it
+            // stays where the new picture has it (it steps with the game's pictures); elsewhere the scene moves as it would.
+            mark = true;
+            for (std::uint32_t k = first; k < out.vertices.size(); ++k) out.vertices[k].flags = kOverlay + kEffect;
+            out.moving = was_moving;
+        } else if (g.zclass == kOver) {
             bool moved = false;
             for (std::uint32_t k = first; k < out.vertices.size() && !moved; ++k) {
                 const MotionVertex &v = out.vertices[k];

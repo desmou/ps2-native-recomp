@@ -45,7 +45,7 @@ fn vs(@location(0) at: vec2<f32>, @location(1) was: vec2<f32>, @location(2) zk: 
 // rg: the motion in PS2 pixels; b: the depth, 0 (far) to 1 (near), 2 for a shape that lies over everything and moves;
 // a: 0 nothing known, 1 seen but not found in the scene before, 2 found, 4 a shape that lies over everything and moves, and 3 the
 // mark of one that stands still (a status bar): it is drawn with only this value written, so the motion and depth stay those of
-// what is under it
+// what is under it; 5 the mark of something see-through in the scene (a shot, a flash: kEffect), drawn the same way
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
     let slope = fwidth(i.z);
@@ -72,7 +72,7 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
             discard;
         }
     } else {
-        return vec4<f32>(i.mv, 2.0, 3.0 + f32(kind & 1u));
+        return vec4<f32>(i.mv, 2.0, 3.0 + f32(kind & 1u) + 2.0 * f32((kind >> 2u) & 1u));
     }
     return vec4<f32>(i.mv, depth, 1.0 + f32(kind & 1u));
 }
@@ -110,7 +110,7 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                 continue;
             }
             var rank = 4095u;
-            if (m.a < 3.5) {
+            if (m.a < 3.5 || m.a > 4.5) {  // (under an effect's mark: the scene's own motion and depth)
                 rank = 1u + u32(clamp(m.z, 0.0, 1.0) * 4093.0);
             }
             let q = vec2<u32>(clamp(vec2<i32>(round(m.xy * 4.0)) + vec2<i32>(512, 512), vec2<i32>(0, 0), vec2<i32>(1023, 1023)));
@@ -184,6 +184,27 @@ fn bar_at(at: vec2<f32>, m: vec4<f32>) -> bool {
     return max(d.x, max(d.y, d.z)) <= 2;
 }
 
+// Is this place of the scene's buffer a pixel of a see-through effect (a shot, a flash)? It lies under an effect's mark, and the new
+// picture there differs from what the scene's motion brings there from the picture before.
+fn effect_at(at: vec2<f32>, m: vec4<f32>) -> bool {
+    if (m.a < 4.5 || m.a > 5.5) {
+        return false;
+    }
+    let o = w.offs.xy * i32(w.slots.w);
+    let q = vec2<i32>(floor(at)) + o;
+    let r = vec2<i32>(floor(at - m.xy * f32(w.slots.w))) + o;
+    if (q.x < 0 || q.y < 0 || q.x >= i32(w.dims.x) || q.y >= i32(w.dims.y)) {
+        return false;
+    }
+    if (r.x < 0 || r.y < 0 || r.x >= i32(w.dims.x) || r.y >= i32(w.dims.y)) {
+        return true;
+    }
+    let a = scratch[w.slots.x + u32(q.y) * w.dims.x + u32(q.x)];
+    let b = scratch[w.slots.y + u32(r.y) * w.dims.x + u32(r.x)];
+    let d = abs(vec3<i32>(vec3<u32>(a & 0xFFu, (a >> 8u) & 0xFFu, (a >> 16u) & 0xFFu)) - vec3<i32>(vec3<u32>(b & 0xFFu, (b >> 8u) & 0xFFu, (b >> 16u) & 0xFFu)));
+    return max(d.x, max(d.y, d.z)) > 24;
+}
+
 fn alike(p: vec2<f32>, q: vec2<f32>) -> bool {
     let d = p - q;
     let lim = 0.3 + 0.05 * length(q);
@@ -230,6 +251,7 @@ struct Try {
     mv: vec2<f32>,
     depth: f32,
     ok: bool,
+    fx: bool,  // not taken because an effect (a shot, a flash) is there in the new picture
 }
 
 // Does something that moves by `mv` come to `b` (a place of the scene's buffer) at the made picture's time? It does when the new
@@ -237,20 +259,26 @@ struct Try {
 fn try_motion(b: vec2<f32>, mv: vec2<f32>) -> Try {
     let k = w.time.y * f32(w.slots.w);
     let m1 = mot(b + k * mv);
-    if (m1.a < 0.0 || bar_at(b + k * mv, m1)) {  // (what is behind a status bar in the new picture cannot be taken from it)
-        return Try(mv, 0.0, false);
+    if (m1.a < 0.0 || bar_at(b + k * mv, m1)) {  // (what is behind a status bar or an effect in the new picture cannot be taken from it)
+        return Try(mv, 0.0, false, false);
+    }
+    if (effect_at(b + k * mv, m1)) {
+        return Try(mv, 0.0, false, true);
     }
     if (alike(m1.xy, mv)) {
-        return Try(m1.xy, depth_of(m1), true);
+        return Try(m1.xy, depth_of(m1), true, false);
     }
     let m2 = mot(b + k * m1.xy);
     if (m2.a < 0.0 || bar_at(b + k * m1.xy, m2)) {
-        return Try(mv, 0.0, false);
+        return Try(mv, 0.0, false, false);
+    }
+    if (effect_at(b + k * m1.xy, m2)) {
+        return Try(mv, 0.0, false, true);
     }
     if (alike(m2.xy, m1.xy)) {
-        return Try(m2.xy, depth_of(m2), true);
+        return Try(m2.xy, depth_of(m2), true, false);
     }
-    return Try(mv, 0.0, false);
+    return Try(mv, 0.0, false, false);
 }
 
 @compute @workgroup_size(8, 8)
@@ -264,11 +292,13 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     var colour = px(w.slots.x, vec2<i32>(gid.xy));
     var how = vec3<f32>(0.0, 0.0, 0.0);  // PS2_FG_DEBUG: green its own motion, blue a motion that landed here, red taken from the picture before
     let own = mot(b);
-    if (own.a >= 0.0 && !bar_at(b, own)) {
+    // (an effect's pixel stays as the new picture has it: the colour taken above)
+    if (own.a >= 0.0 && !bar_at(b, own) && !effect_at(b, own)) {
         var found = false;
         var best = vec2<f32>(0.0, 0.0);
         var best_depth = -3.0;
         let first = try_motion(b, own.xy);
+        let blocked = first.fx;  // its own motion brings an effect here: the new picture's colour stays (it has the effect's glow)
         if (first.ok) {
             found = true;
             best = first.mv;
@@ -330,7 +360,8 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
             }
             let there = b - w.time.x * far.xy * scale;
-            if (!bar_at(there, mot(there))) {
+            // (inside an effect's mark the new picture's colour stays: the picture before may not have the effect, a glow, there)
+            if (!bar_at(there, mot(there)) && (own.a < 4.5 || own.a > 5.5) && !blocked) {
                 colour = smooth_px(w.slots.y, at - w.time.x * far.xy * scale);
             }
         }
