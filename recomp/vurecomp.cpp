@@ -134,5 +134,6 @@ int main(int argc, char **argv) {
                     result.skipped ? ", the rest left to the interpreter" : "");
     else
         std::printf("%zu VU programs, %zu of them jump targets%s\n", result.programs, result.jump_targets, result.skipped ? ", the rest left to the interpreter" : "");
+    if (result.embedded_only) std::printf("%zu additional VU0 subroutines compiled into their callers\n", result.embedded_only);
     return 0;
 }
