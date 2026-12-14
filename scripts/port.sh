@@ -276,6 +276,12 @@ if windows=$("${py[@]}" -I "$here/windows.py" list "$elf") && [ -n "$windows" ];
   echo "code windows the game rewrites: $(echo "$windows" | tr '\n' ' ')"
   # a folder from before the limits (or from a long run) may hold hundreds of images: keep the newest few (windows.py)
   "${py[@]}" -I "$here/windows.py" trim "$game/overlays" "$game/entries.txt" || true
+elif compgen -G "$game/overlays/*.bin" > /dev/null; then
+  # Code the game loads from its data files past the executable, with no segment of the ELF for it (Galerians: Ash, DATA/OVER0.BD2):
+  # a game's own build step places those images here, named <base>_<crc>.bin as windows.py names them. Each is translated as a
+  # fixed-base module that the runtime uses only while its check words are in memory.
+  overlays=(--overlays "$game/overlays")
+  echo "code images placed in games/$name/overlays: $(cd "$game/overlays" && echo *.bin)"
 fi
 
 # Programs the game starts with LoadExecPS2 sit in programs/: the exploring rounds extract the ones a run started,
