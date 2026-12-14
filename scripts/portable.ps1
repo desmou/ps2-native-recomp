@@ -23,6 +23,7 @@ param(
     [switch]$Force,
     [switch]$KeepArchives,
     [switch]$NoTar,
+    [switch]$NativeBuild,
     [switch]$ForApp
 )
 
@@ -318,6 +319,7 @@ function Show-Version([string]$label, [string]$exe, [string[]]$arguments) {
 
 function Main {
     $started = Get-Date
+    if ($NativeBuild) { $tools = @($tools | Where-Object { $_.Name -notin 'mingit', 'busybox' }) }
     if ($Dir.Length -gt 70) {
         Write-Host 'Note: the folder path is long. Windows stops at 260 characters, and the compiler has deep folders. A shorter path is safer.' -ForegroundColor Yellow
     }
@@ -371,14 +373,18 @@ function Main {
     Show-Version 'cmake' (Join-Path $Dir 'cmake\bin\cmake.exe') @('--version')
     Show-Version 'ninja' (Join-Path $Dir 'ninja\ninja.exe') @('--version')
     Show-Version 'python' (Join-Path $Dir 'python\python.exe') @('-I', '--version')
-    Show-Version 'bash' (Join-Path $Dir 'mingit\usr\bin\bash.exe') @('--version')
-    Show-Version 'busybox' (Join-Path $Dir 'busybox\busybox.exe') @('--help')
+    if (!$NativeBuild) {
+        Show-Version 'bash' (Join-Path $Dir 'mingit\usr\bin\bash.exe') @('--version')
+        Show-Version 'busybox' (Join-Path $Dir 'busybox\busybox.exe') @('--help')
+    }
 
     $size = (Get-ChildItem -LiteralPath $Dir -Recurse -Force -File | Measure-Object Length -Sum).Sum
     Say ''
     Say ("Ready: {0} MB on disk in {1}, {2} MB downloaded this time, {3:N0} s." -f (Mb $size), $Dir, (Mb $downloaded), ((Get-Date) - $started).TotalSeconds)
-    Say 'Next: start tools\portable\shell.cmd (or run  . tools\portable\env.ps1  in a fresh PowerShell) and then'
-    Say '  bash scripts/setup.sh --native-only'
+    if (!$NativeBuild) {
+        Say 'Next: start tools\portable\shell.cmd (or run  . tools\portable\env.ps1  in a fresh PowerShell) and then'
+        Say '  bash scripts/setup.sh --native-only'
+    }
 }
 
 # Dot-sourcing (. scripts\portable.ps1) only loads $tools and the functions; running the file does the work.
