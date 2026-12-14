@@ -89,5 +89,6 @@ int main(int argc, char **argv) {
     if (argc == 5 && !load(ps2::os::path(argv[4]), 0)) return 1;
     const ps2::vurecomp::Result result = ps2::vurecomp::generate_files(std::move(inputs), out_dir, 0);
     std::printf("%zu VU programs, %zu of them jump targets%s\n", result.programs, result.jump_targets, result.skipped ? ", the rest left to the interpreter" : "");
+    if (result.embedded_only) std::printf("%zu additional VU0 subroutines compiled into their callers\n", result.embedded_only);
     return 0;
 }

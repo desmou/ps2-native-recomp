@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -738,7 +739,7 @@ bool vu0_calls(const Program &p, const std::vector<std::uint32_t> &own, const st
     return true;
 }
 
-std::string generate(const Program &p0, std::string &name, const std::vector<Program> *peers = nullptr) {
+std::string generate(const Program &p0, std::string &name, const std::vector<Program> *peers, std::set<std::uint64_t> &embedded) {
     name.clear();
     const std::uint32_t kMask = p0.unit == 0 ? 4095u : 16383u;
     std::vector<std::uint32_t> pcs = ps2::vu::reachable(p0.code.data(), kMask, p0.entry);
@@ -1030,6 +1031,7 @@ std::string generate(const Program &p0, std::string &name, const std::vector<Pro
         return flush(lanes, from);
     };
     name = std::format("vu{}_{:016X}", p.unit, p.key);
+    for (const auto &sub : calls.subs) embedded.insert(sub.second);
     // A VU1 program stands for every copy of its code at any address (ps2::vu::program_key_moved): the key that picked it does not hold the
     // address. It is generated from one copy, at `p.entry`; the copy that runs starts at vu::entry(), and `sh` is the distance. Every address
     // the program hands on is written as the address in this copy plus `sh`: the program counter it leaves (TPC), the place the interpreter
@@ -1391,10 +1393,12 @@ Result generate_files(std::vector<Input> inputs, const fs::path &out_dir, std::u
     std::vector<Program> vu0_peers;
     for (const Program &q : programs)
         if (q.unit == 0) vu0_peers.push_back(q);
+    std::set<std::uint64_t> embedded;
+    std::vector<std::tuple<int, std::uint64_t, std::uint32_t>> unregistered;
     for (std::size_t i = 0; i < programs.size(); ++i) {
-        std::string name, body = generate(programs[i], name, &vu0_peers);
+        std::string name, body = generate(programs[i], name, &vu0_peers, embedded);
         if (name.empty()) {
-            std::fprintf(stderr, "vu%d %016llX at %04X: unsupported control flow or pipeline plan; using interpreter\n", programs[i].unit, static_cast<unsigned long long>(programs[i].key), programs[i].entry);
+            unregistered.emplace_back(programs[i].unit, programs[i].key, programs[i].entry);
             continue;
         }
         if (names.size() != i) programs[names.size()] = std::move(programs[i]);
@@ -1402,7 +1406,13 @@ Result generate_files(std::vector<Input> inputs, const fs::path &out_dir, std::u
         bodies.push_back(std::move(body));
     }
     Result result;
-    result.skipped = programs.size() - names.size();
+    for (const auto &[unit, key, entry] : unregistered) {
+        const bool internal = unit == 0 && embedded.count(key);
+        if (internal) ++result.embedded_only; else ++result.skipped;
+        std::fprintf(stderr, "vu%d %016llX at %04X: %s\n", unit, static_cast<unsigned long long>(key), entry,
+                     internal ? "compiled as a subroutine in its callers; a standalone invocation uses the interpreter"
+                              : "unsupported control flow or pipeline plan; using interpreter");
+    }
     result.jump_targets = programs.size() - recorded;
     programs.resize(names.size());
     if (!recorded_order)
