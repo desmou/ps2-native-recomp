@@ -80,6 +80,24 @@ struct Box { std::int32_t x0, x1, y0, y1; };  // pixels from the buffer's offset
 struct Element { Box box; bool left; };
 struct Rule { std::uint32_t page, tbw; std::int32_t top, bottom; };  // a texture page (TBP), its buffer width (0: any) and the rows of the screen
 std::vector<Rule> g_rules;                   // empty: no hud.txt (or nothing in it)
+struct EdgeRule { unsigned page, tbw; int top, bottom, left_end, right_start; };
+std::vector<EdgeRule> g_edges;
+// "depth_tested_is_3d": in a frame of play (its status bars, hud_edges, were drawn this frame or the one before), a shape the program
+// sends itself with a real depth test (ZTE, ZTST not ALWAYS) belongs to the 3D scene, as the vector unit's do. Contra projects its
+// shots, muzzle flashes, sparks and smoke on the EE and draws them depth tested into the scene; they are placed with the widened
+// projection already, and narrowing them again put them a quarter closer to the middle than the 3D around them (shots left the gun
+// at the wrong place). Its status bars draw with ZTST ALWAYS. Its mission select draws its 2D depth tested too (at Z 10000, over
+// the globe) but has no status bars, so it is still narrowed.
+bool g_depth_world = false;
+bool g_play_last = false;  // the frame before drew status bars (hud_edges)
+// "wrap_tiles <first page> <last page> <period> <tile width> <tile height>": a background of tiles that repeats every <period> pixels
+// across the screen and scrolls (Contra's mission select). The game draws only what a 4:3 screen shows, so in 16:9 the strips at the
+// sides were empty, and a tile left the right edge before it reached it and came in late at the left. Such a tile (a 2D shape outside
+// a frame of play, its texture on one of these pages, exactly one tile of texels) is drawn three times: itself, held by the scissor to
+// what a 4:3 screen shows, and a copy a period to each side, held to the strip outside it. Every pixel is drawn once, from the tile
+// the game would draw there.
+struct WrapRule { unsigned first, last; int period, tile_w, tile_h; };
+std::vector<WrapRule> g_wraps;
 int g_frame = -1;                            // this frame: -1 not decided yet, 0 not play (a menu), 1 play
 std::vector<Box> g_pieces;                   // the page's pieces moved this frame
 std::vector<Element> g_elements;             // ... grouped, from the frame before
@@ -95,6 +113,24 @@ void load() {
     if (!f) return;
     char line[256];
     while (std::fgets(line, sizeof line, f)) {
+        char flag[32] = {};
+        if (std::sscanf(line, " %31s", flag) == 1 && std::string(flag) == "depth_tested_is_3d") {
+            g_depth_world = true;
+            std::fprintf(stderr, "[wide2d] %s: shapes the program draws with a depth test belong to the 3D and keep their place\n", path.c_str());
+            continue;
+        }
+        WrapRule wrap{};
+        if (std::sscanf(line, " wrap_tiles %x %x %d %d %d", &wrap.first, &wrap.last, &wrap.period, &wrap.tile_w, &wrap.tile_h) == 5 && wrap.period > 0) {
+            g_wraps.push_back(wrap);
+            std::fprintf(stderr, "[wide2d] %s: tiles on texture pages %X to %X repeat every %d pixels: copies fill the sides\n", path.c_str(), wrap.first, wrap.last, wrap.period);
+            continue;
+        }
+        EdgeRule edge{};
+        if (std::sscanf(line, " hud_edges %x %u %d %d %d %d", &edge.page, &edge.tbw,
+                        &edge.top, &edge.bottom, &edge.left_end, &edge.right_start) == 6) {
+            g_edges.push_back(edge);
+            continue;
+        }
         char word[32] = {}, k1[16] = {}, k2[16] = {};
         unsigned page = 0, a = 0, b = 0, c = 0;
         const int n = std::sscanf(line, " %31s %x %15s %u %15s %u %u", word, &page, k1, &a, k2, &b, &c);
@@ -192,11 +228,16 @@ void frame_start() {
     if (hud::g_frame == 1) hud::group();
     else if (hud::g_frame == 0) hud::g_elements.clear(), hud::g_pieces.clear();
     hud::g_frame = -1;
+    hud::g_play_last = hud::g_moved_left + hud::g_moved_right > 0;
     hud::g_moved_left = hud::g_moved_right = 0;
 }
 
+// Set by look() for the shape it returns: a tile of a wrap_tiles background, the period in 1/16 pixels after narrowing (0: none).
+std::int32_t g_wrap_shift = 0;
+
 // Looks at one primitive; returns the vertices to draw it with: `out`, made narrower, or the queue's own.
 const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) {
+    g_wrap_shift = 0;
     const std::uint64_t attr = (s.prmodecont & 1u) ? s.prim : ((s.prim & 7u) | (s.prmode & ~7ull));
     const Context &c = s.ctx[(attr >> 9) & 1u];
     const std::uint32_t fbp = static_cast<std::uint32_t>(c.frame & 0x1FFu) * 32u, fbw = static_cast<std::uint32_t>(c.frame >> 16) & 0x3Fu;
@@ -216,7 +257,7 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
             }
     }
     const bool vector_unit = trace::g_path == 1;
-    if ((textured && !uv) || (depth && vector_unit) || prim == 0) {
+    if ((textured && !uv) || (depth && (vector_unit || (hud::g_depth_world && (hud::g_play_last || hud::g_moved_left + hud::g_moved_right > 0)))) || prim == 0) {
         g_3d += prim != 0;
         return s.queue;
     }
@@ -266,11 +307,29 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
         anchor = hud::goes_left(box, static_cast<std::int32_t>(width)) ? -1 : 1;
         ++(anchor < 0 ? hud::g_moved_left : hud::g_moved_right);
     }
+    // Contra uses one atlas for both players and the centered hit-rate meter. Its
+    // particles can arrive before the HUD, so recognize its edge widgets at the draw.
+    if (textured) for (const auto &r : hud::g_edges) {
+        if (r.page != tbp || r.tbw != ((c.tex0 >> 14) & 0x3fu) || top / 16 < r.top || bottom / 16 > r.bottom) continue;
+        if (hi / 16 <= r.left_end) { anchor = -1; ++hud::g_moved_left; }
+        else if (lo / 16 >= r.right_start) { anchor = 1; ++hud::g_moved_right; }
+        break;
+    }
     // from the middle, the left edge or the right edge, a quarter closer to it
     const std::int32_t fixed = anchor < 0 ? ofx : anchor > 0 ? ofx + w16 : ofx + w16 / 2;
     for (int i = 0; i < needed; ++i) {
         out[i] = s.queue[i];
         out[i].x = static_cast<std::uint32_t>(fixed + (static_cast<std::int32_t>(s.queue[i].x) - fixed) * 3 / 4);
+    }
+    if (textured && anchor == 0 && !hud::g_wraps.empty() && hud::g_frame != 1 && !hud::g_play_last && width == 640u && prim >= 3 && prim <= 6) {
+        std::uint32_t u0 = ~0u, u1 = 0, v0 = ~0u, v1 = 0;
+        for (int i = 0; i < needed; ++i)
+            u0 = std::min(u0, s.queue[i].u), u1 = std::max(u1, s.queue[i].u), v0 = std::min(v0, s.queue[i].v), v1 = std::max(v1, s.queue[i].v);
+        for (const hud::WrapRule &r : hud::g_wraps)
+            if (tbp >= r.first && tbp <= r.last && static_cast<int>(u1 - u0) == r.tile_w * 16 && static_cast<int>(v1 - v0) == r.tile_h * 16) {
+                g_wrap_shift = r.period * 16 * 3 / 4;
+                break;
+            }
     }
     return out;
 }
@@ -1111,6 +1170,41 @@ void transfer(const State &s, std::uint64_t dir) {
 }
 
 // Inlined into the PACKED run (write_packed_run): as a call of its own it cost the ship about 0.15 ms of the drawing thread a frame.
+static void draw_one(const State &s, const Vertex *q, int needed) {
+    if (cpu_raster()) raster::draw(s, q, needed);
+#ifdef PS2_GPU
+    if (gpu_on()) gpu::draw(s, q, needed);
+#endif
+}
+
+// A tile of a wrap_tiles background (wide2d::look): the tile on the part of the screen a 4:3 picture shows, a copy a period to the left
+// on the strip left of it and one a period to the right on the strip right of it, each held there by the scissor (whole pixels: each is
+// drawn by exactly one of the three). The setups are made again for the changed scissor and once more after.
+[[gnu::noinline]] static void draw_wrapped(const State &s, const Vertex *q, int needed) {
+    const std::uint64_t attr = (s.prmodecont & 1u) ? s.prim : ((s.prim & 7u) | (s.prmode & ~7ull));
+    const int ci = static_cast<int>((attr >> 9) & 1u);
+    const std::uint64_t sc = s.ctx[ci].scissor;
+    const int x0 = static_cast<int>(sc & 0x7FFu), x1 = static_cast<int>((sc >> 16) & 0x7FFu);
+    const int width = static_cast<int>((s.ctx[ci].frame >> 16) & 0x3Fu) * 64;
+    const int mid0 = width / 8, mid1 = width * 7 / 8 - 1;  // where a 4:3 picture's 0 and 640 lie after narrowing
+    static State held;  // (the state is large: one copy, not one on the stack per tile)
+    held = s;
+    const auto part = [&](int a, int b, const Vertex *v) {
+        a = std::max(a, x0), b = std::min(b, x1);
+        if (a > b) return;
+        held.ctx[ci].scissor = (sc & ~0x07FF07FFull) | static_cast<std::uint64_t>(a) | (static_cast<std::uint64_t>(b) << 16);
+        ++g_setup_generation;
+        draw_one(held, v, needed);
+    };
+    part(mid0, mid1, q);
+    Vertex copy[3];
+    for (const int side : {-1, 1}) {
+        for (int i = 0; i < needed; ++i) copy[i] = q[i], copy[i].x = static_cast<std::uint32_t>(static_cast<std::int32_t>(q[i].x) + side * wide2d::g_wrap_shift);
+        side < 0 ? part(x0, mid0 - 1, copy) : part(mid1 + 1, x1, copy);
+    }
+    ++g_setup_generation;
+}
+
 [[gnu::always_inline]] static inline void kick(bool draw) {
     State &s = g_state;
     const std::uint32_t prim = static_cast<std::uint32_t>(s.prim) & 7u;
@@ -1121,10 +1215,8 @@ void transfer(const State &s, std::uint64_t dir) {
         if (!trace::any() || trace::draw(s, needed)) {
             Vertex narrower[3];
             const Vertex *q = wide2d::g_watch ? wide2d::look(s, prim, needed, narrower) : s.queue;
-            if (cpu_raster()) raster::draw(s, q, needed);
-#ifdef PS2_GPU
-            if (gpu_on()) gpu::draw(s, q, needed);
-#endif
+            if (wide2d::g_wrap_shift) [[unlikely]] draw_wrapped(s, q, needed);
+            else draw_one(s, q, needed);
         }
         ++g_primitives;
     }
