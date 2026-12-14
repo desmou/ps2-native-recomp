@@ -4139,6 +4139,11 @@ void reset();
 }
 
 void submit(WGPUTextureView present_view = nullptr) {
+    // Queued uploads and palette loads (g_pre) point into this submit's arena, or into an upload cache entry only this submit keeps from
+    // being handed out again: they go with it. A submit between them and the batch that emits them (a picture shown at its time with a
+    // higher rate asked for, framegen.inc show(), comes between two of the game's commands) left them reading the next submit's arena:
+    // Contra's opening film, 840 uploads and then the sprite that draws them, showed coloured blocks for a refresh.
+    if (!g_pre.empty()) emit_pre();
     const auto write_blit = [] {  // present()'s parameters, when this submit does not hand them to the job
         if (!post::g_blit_pending) return;
         post::drain();
