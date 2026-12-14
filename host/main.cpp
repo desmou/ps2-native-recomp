@@ -970,6 +970,7 @@ int main(int argc, char **argv) {
     }
     game_dir = game_dir.lexically_normal();
     ps2::g_options.game_dir = ps2::os::utf8(game_dir);
+    if (!game_dir.empty()) ps2::load_aspect_words(ps2::os::utf8(game_dir / "widescreen-data.txt"));
     const std::filesystem::path data_dir = game_dir.empty() ? program_file.parent_path() : game_dir;
 
 #ifdef PS2_WINDOW
