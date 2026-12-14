@@ -199,6 +199,7 @@ void refill(Cpu &c) {
 // pictures a game counts in fields drifted against its own sound stream by about a millisecond a second.
 std::uint64_t frame_cycles(std::uint64_t field) {
     if (g_options.pal) return kEeClock / 50u;
+    if (disc::movie_exact_30() && film_playing()) return kEeClock / 60u;
     constexpr std::uint64_t num = kEeClock * 1001u, den = 60000u;
     const std::uint64_t phase = field % 5u;  // num * 5 / den is whole, so the pattern repeats every five fields
     return (phase + 1u) * num / den - phase * num / den;
@@ -592,6 +593,10 @@ std::uint32_t video_scale() { return g_video_scale.load(std::memory_order_relaxe
 bool widescreen_on() { return g_options.widescreen.load(std::memory_order_relaxed); }
 void set_film_playing(bool on) { g_film_playing.store(on, std::memory_order_relaxed); }
 bool film_playing() { return g_film_playing.load(std::memory_order_relaxed); }
+double field_rate() {
+    if (g_options.pal) return 50.0;
+    return disc::movie_exact_30() && film_playing() ? 60.0 : 60000.0 / 1001.0;
+}
 void set_flat_picture(bool on) { g_flat_picture.store(on, std::memory_order_relaxed); }
 bool picture_wide() {
     return widescreen_on() && !g_film_playing.load(std::memory_order_relaxed) && !g_flat_picture.load(std::memory_order_relaxed);
