@@ -32,6 +32,10 @@ struct Patch {
     std::uint64_t value;
 };
 
+struct AspectWord {
+    std::uint32_t address, original, wide;
+};
+
 struct AxisPress {
     std::uint64_t frame;
     std::uint32_t frames;
@@ -73,6 +77,7 @@ struct Options {
     std::vector<Press> presses;
     std::vector<AxisPress> axis_presses;
     std::vector<Patch> patches;
+    std::vector<AspectWord> aspect_words;
     std::function<void()> on_vblank;
     // Called about every 20 ms by the game's own thread while it waits for something long (a live translation, ee_live.cpp). Set by a window run
     // that has the game on the window thread (--frames-dir, PS2_ONE_THREAD): that thread must go on taking window messages, or Windows marks the
@@ -193,6 +198,7 @@ bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uin
 bool parse_press(const std::string &spec, Press &press);
 bool parse_axis(const std::string &spec, AxisPress &press);
 bool load_patches(const std::string &path);
+void load_aspect_words(const std::string &path);
 double gpu_busy_ms();
 void browser_yield();
 std::uint64_t frames_run();

@@ -321,6 +321,11 @@ void program_after_load();
 
 void apply_patches(bool boot) {
     if (g_other_program) return;   // the patches are for the boot program's memory
+    for (const AspectWord &p : g_options.aspect_words) {
+        const auto current = ld32(p.address);
+        const auto wanted = g_options.widescreen.load(std::memory_order_relaxed) ? p.wide : p.original;
+        if (current != wanted && (current == p.original || current == p.wide)) st32(p.address, wanted);
+    }
     for (const Patch &p : g_options.patches) {
         if (boot ? p.place == 1 : p.place == 0) continue;
         switch (p.bytes) {
@@ -1541,6 +1546,20 @@ bool load_patches(const std::string &path) {
         g_options.patches.push_back({static_cast<std::uint8_t>(place), static_cast<std::uint8_t>(bytes), static_cast<std::uint32_t>(address), value});
     std::fclose(f);
     return true;
+}
+
+void load_aspect_words(const std::string &path) {
+    g_options.aspect_words.clear();
+    std::FILE *file = os::open(path, "r");
+    if (!file) return;
+    char line[160];
+    while (std::fgets(line, sizeof(line), file)) {
+        unsigned address, original, wide;
+        if (std::sscanf(line, "%x %x %x", &address, &original, &wide) == 3 &&
+            (address & 3) == 0 && address <= kRamSize - 4)
+            g_options.aspect_words.push_back({address, original, wide});
+    }
+    std::fclose(file);
 }
 
 bool parse_axis(const std::string &spec, AxisPress &press) {
