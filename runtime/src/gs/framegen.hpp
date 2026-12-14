@@ -40,6 +40,8 @@ struct MotionVertex {
 };
 inline constexpr float kMatched = 1.0f;  // found again: px, py are its place one picture ago
 inline constexpr float kOverlay = 2.0f;  // drawn over everything before it without a depth test (a status bar): no look at the depth buffer
+inline constexpr float kEffect = 4.0f;   // with kOverlay, a mark: something see-through in the scene (a shot, a flash); the made picture
+                                         // keeps it where the new picture has it, pixel by pixel, where it changes what the scene shows
 
 struct Run {
     std::uint32_t first, count;  // vertices
