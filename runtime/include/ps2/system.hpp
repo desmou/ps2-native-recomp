@@ -22,6 +22,7 @@ struct Press {
     std::uint32_t frames;
     std::uint16_t buttons;
     std::uint8_t stick = 0;
+    std::uint8_t port = 0;
 };
 
 struct Patch {

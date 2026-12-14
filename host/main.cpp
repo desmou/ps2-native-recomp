@@ -122,7 +122,7 @@ int usage() {
                  "usage: ps2run [elf] [--arg text]... [--frames n] [--ntsc] [--misses file]\n"
                  "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
                  "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
-                 "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
+                 "              [--press frame:button[+button][:frames]]... [--press2 frame:button[:frames]]... [--window] [--fullscreen]\n"
                  "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--patches file]\n"
                  "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
     return 2;
@@ -888,9 +888,10 @@ int main(int argc, char **argv) {
         else if (a == "--trace-iop-hle") ps2::g_options.trace_iop_hle = true;
         else if (a == "--frames-dir" && i + 1 < argc) ps2::g_options.frames_dir = argv[++i];
         else if (a == "--frame-at" && i + 1 < argc) ps2::g_options.frame_capture_frames.push_back(std::strtoull(argv[++i], nullptr, 10));
-        else if (a == "--press" && i + 1 < argc) {
+        else if ((a == "--press" || a == "--press2") && i + 1 < argc) {
             ps2::Press press;
             if (!ps2::parse_press(argv[++i], press)) return usage();
+            press.port = a == "--press2" ? 1 : 0;
             ps2::g_options.presses.push_back(press);
         }
         else if (a == "--axis" && i + 1 < argc) {

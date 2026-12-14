@@ -223,19 +223,22 @@ void dump_frame() {
 
 void apply_presses() {
     // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
-    std::uint64_t last = 0;
-    for (const Press &p : g_options.presses) last = std::max<std::uint64_t>(last, p.frame + p.frames);
-    if (!g_options.presses.empty() && g_frames <= last) {
-        std::uint16_t mask = 0;
-        std::uint8_t stick = 0;
-        for (const Press &p : g_options.presses)
-            if (g_frames >= p.frame && g_frames < p.frame + p.frames) {
-                mask |= p.buttons;
-                stick |= p.stick;
-            }
-        set_pad_buttons(mask, 0);
-        set_pad_axis(2, (stick & 4u) ? 0x00 : (stick & 8u) ? 0xFF : 0x80, 0);
-        set_pad_axis(3, (stick & 1u) ? 0x00 : (stick & 2u) ? 0xFF : 0x80, 0);
+    std::uint64_t last[2]{};
+    std::uint16_t masks[2]{};
+    std::uint8_t sticks[2]{};
+    for (const Press &p : g_options.presses) {
+        last[p.port] = std::max<std::uint64_t>(last[p.port], p.frame + p.frames);
+        if (g_frames >= p.frame && g_frames < p.frame + p.frames) {
+            masks[p.port] |= p.buttons;
+            sticks[p.port] |= p.stick;
+        }
+    }
+    for (int port = 0; port < 2; ++port) {
+        if (!last[port] || g_frames > last[port]) continue;
+        if (port == 1 && g_frames <= 1) set_pad_connected(port, true);
+        set_pad_buttons(masks[port], port);
+        set_pad_axis(2, (sticks[port] & 4u) ? 0x00 : (sticks[port] & 8u) ? 0xFF : 0x80, port);
+        set_pad_axis(3, (sticks[port] & 1u) ? 0x00 : (sticks[port] & 2u) ? 0xFF : 0x80, port);
     }
     if (!g_options.axis_presses.empty()) {
         // Outside a hold the stick rests; within one it takes the given tilt.
