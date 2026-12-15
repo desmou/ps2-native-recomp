@@ -322,6 +322,13 @@ private:
             line(std::format("{} = {}({});", reg, fn, reg));
             return;
         }
+        if (t.cond_addr == kToggleLookAt || t.cond_addr == kToggleLookAtEnd) {
+            if (t.word != i.word) throw std::runtime_error(std::format("toggle at {:08X}: look_at names the instruction there", i.pc));
+            simple(i);
+            if (t.cond_addr == kToggleLookAt) line(std::format("look_at(c.r[{}].w[0], c.r[{}].w[0]);", t.value & 31u, (t.value >> 8) & 31u));
+            else line("look_at_end();");
+            return;
+        }
         if (t.cond_addr == kToggleWidescreen) line("if (widescreen_on()) {");
         else if (t.cond_addr == kToggleMotionBlurOff) line("if (motion_blur_off()) {");
         else line(std::format("if (ld16({}) == {}u) {{", hex(t.cond_addr), t.value));

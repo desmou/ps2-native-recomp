@@ -23,6 +23,11 @@ std::uint32_t widescreen_scale(std::uint32_t bits);
 // A width the game culls its 3D by (kToggleWidescreenWiden), as bits: divided by the narrowing widescreen_scale last gave out, so that
 // what is culled widens with the picture (4/3 in 16:9).
 std::uint32_t widescreen_widen(std::uint32_t bits);
+// The free camera on a look-at camera of the game's (recomp/codegen.hpp, kToggleLookAt): `eye` and `target` are the addresses of its eye
+// and of the point it looks at, four floats each. While the player has turned it with the right stick, the eye is moved around the target
+// until look_at_end() puts it back.
+void look_at(std::uint32_t eye, std::uint32_t target);
+void look_at_end();
 
 #ifdef __OPTIMIZE__
 inline constexpr std::uint32_t kMaxDepth = 192;
