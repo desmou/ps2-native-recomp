@@ -17,6 +17,12 @@ using UnitFn = void (*)(Cpu &, std::uint32_t entry, std::uint32_t depth);
 bool widescreen_on();
 // The player's motion blur setting, for instructions a patch switches with it (kToggleMotionBlurOff): true while it is off.
 bool motion_blur_off();
+// A float the game loads for its horizontal projection (kToggleWidescreenScale), as bits: multiplied by 4:3 over the picture shape
+// wanted now (3/4 in 16:9, 1 in 4:3). The shape shown follows the last one given out (video.hpp, picture_aspect).
+std::uint32_t widescreen_scale(std::uint32_t bits);
+// A width the game culls its 3D by (kToggleWidescreenWiden), as bits: divided by the narrowing widescreen_scale last gave out, so that
+// what is culled widens with the picture (4/3 in 16:9).
+std::uint32_t widescreen_widen(std::uint32_t bits);
 
 #ifdef __OPTIMIZE__
 inline constexpr std::uint32_t kMaxDepth = 192;

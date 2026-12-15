@@ -6585,6 +6585,7 @@ bool attach_surface(const SurfaceTarget &target) {
     wgpuSurfaceCapabilitiesFreeMembers(caps);
     g_surface_width = target.width;
     g_surface_height = target.height;
+    if (target.width && target.height) ps2::g_options.screen_aspect.store(static_cast<float>(target.width) / static_cast<float>(target.height), std::memory_order_relaxed);
     g_hdr.wanted = -1;  // HDR asked for at the start: the first swap chain is already RGBA16Float
     hdr_poll();
     configure_surface();
@@ -6685,6 +6686,8 @@ void resize_surface(std::uint32_t width, std::uint32_t height) {
     if (!g_surface || (width == g_surface_width && height == g_surface_height)) return;
     g_surface_width = width;
     g_surface_height = height;
+    // the screen's shape, for ultrawide (a minimized window has no size: the shape it had stays)
+    if (width && height) ps2::g_options.screen_aspect.store(static_cast<float>(width) / static_cast<float>(height), std::memory_order_relaxed);
     configure_surface();
 }
 

@@ -49,6 +49,11 @@ struct Options {
     bool trace_threads = false;
     bool pal = true;
     std::atomic<bool> widescreen{false};  // 16:9; the quick menu can switch it while the game runs (generated.hpp, widescreen_on)
+    // Ultrawide: in widescreen, a game whose widescreen patch scales its projection by the picture shape (generated.hpp,
+    // widescreen_scale) fills the screen's own shape, from 4:3 up to 32:9, instead of 16:9. screen_aspect is that shape: the window's
+    // (the renderer keeps it as the window changes size), or --screen-aspect in a headless run.
+    std::atomic<bool> ultrawide{false};
+    std::atomic<float> screen_aspect{16.0f / 9.0f};
     // Motion blur: off leaves out a game's own blur where a patch switches it (generated.hpp, motion_blur_off) and shows each
     // half-height field as it is, not blended with the one before (video.hpp). The quick menu can switch it while the game runs.
     std::atomic<bool> motion_blur{true};

@@ -157,7 +157,8 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
         return std::string("Resolution:  < ") + label + " >";
     }
     case Command::fps: return std::string("Frame rate:  < ") + (v.fps > 0 ? std::to_string(v.fps) + " (made between the game's)" : std::string("the game's own")) + " >";
-    case Command::aspect: return std::string("Picture shape:  < ") + (v.widescreen ? "16:9 (widescreen)" : "4:3 (the console's)") + " >";
+    case Command::aspect:
+        return std::string("Picture shape:  < ") + (!v.widescreen ? "4:3 (the console's)" : v.ultrawide ? "ultrawide (fills the window)" : "16:9 (widescreen)") + " >";
     case Command::motion_blur: return std::string("Motion blur:  < ") + (v.motion_blur ? "on (the game's)" : "off (sharp motion)") + " >";
     case Command::vsync: {
         static const char *const kNames[] = {"fast (no tearing, no wait)", "on (waits for the screen)", "off (tearing allowed)"};

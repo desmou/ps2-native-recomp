@@ -18,10 +18,17 @@ namespace recomp {
 // variable at `cond_addr` equals `value`; the other version is the instruction in the ELF. A `cond_addr` of kToggleWidescreen
 // switches on the player's picture shape instead (ps2::widescreen_on(): a 16:9 patch that can be turned on and off while playing),
 // one of kToggleMotionBlurOff on the player's motion blur setting (ps2::motion_blur_off(): `word` runs while it is off), and one of
-// kToggleAlways is not switched at all: only `word` is translated (a patch to the game's code that is always wanted).
+// kToggleAlways is not switched at all: only `word` is translated (a patch to the game's code that is always wanted). One of
+// kToggleWidescreenScale keeps the instruction (`word` is the ELF's own, an mtc1 or lwc1) and multiplies the float it puts in its
+// register by the picture shape's narrowing, 4:3 over the shape (ps2::widescreen_scale: 3/4 in 16:9, less in ultrawide, 1 in 4:3):
+// a game's horizontal projection factor, so that its 3D can fill any shape and not only 16:9. kToggleWidescreenWiden is the same but
+// divides by that narrowing (ps2::widescreen_widen: 4/3 in 16:9): a screen width the game culls by, so that the culling widens with
+// the picture.
 inline constexpr std::uint32_t kToggleWidescreen = 0xFFFFFFFFu;
 inline constexpr std::uint32_t kToggleMotionBlurOff = 0xFFFFFFFEu;
 inline constexpr std::uint32_t kToggleAlways = 0xFFFFFFFDu;
+inline constexpr std::uint32_t kToggleWidescreenScale = 0xFFFFFFFCu;
+inline constexpr std::uint32_t kToggleWidescreenWiden = 0xFFFFFFFBu;
 struct Toggle {
     std::uint32_t word{};
     std::uint32_t cond_addr{};

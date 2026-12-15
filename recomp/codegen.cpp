@@ -313,6 +313,15 @@ private:
             simple(alt);
             return;
         }
+        if (t.cond_addr == kToggleWidescreenScale || t.cond_addr == kToggleWidescreenWiden) {
+            const char *fn = t.cond_addr == kToggleWidescreenScale ? "widescreen_scale" : "widescreen_widen";
+            if (t.word != i.word || (i.op != Mtc1 && i.op != Lwc1))
+                throw std::runtime_error(std::format("toggle at {:08X}: {} names the instruction there, an mtc1 or lwc1", i.pc, fn));
+            simple(i);
+            const std::string reg = f(i.op == Mtc1 ? i.fs() : i.ft());
+            line(std::format("{} = {}({});", reg, fn, reg));
+            return;
+        }
         if (t.cond_addr == kToggleWidescreen) line("if (widescreen_on()) {");
         else if (t.cond_addr == kToggleMotionBlurOff) line("if (motion_blur_off()) {");
         else line(std::format("if (ld16({}) == {}u) {{", hex(t.cond_addr), t.value));

@@ -44,8 +44,9 @@ bool any();  // PS2_TRACE_DRAWS is set: kick() looks at this flag instead of cal
 }
 
 // Widescreen that stretches nothing (ps2/video.hpp). The game draws a 4:3 picture; in widescreen its 3D is made wider by the game's
-// own widescreen patch (the toggles file) and the whole picture is shown 16:9. The 2D drawn over the 3D would come out a third too
-// wide, so it is drawn a quarter narrower, toward the middle: on the screen it then has its own shape, in the middle 4:3 of the
+// own widescreen patch (the toggles file) and the whole picture is shown 16:9 (or wider: ultrawide, ps2/video.hpp). The 2D drawn over
+// the 3D would come out a third too wide (in 16:9), so it is drawn a quarter narrower (4:3 over the shape: picture_narrowing), toward
+// the middle: on the screen it then has its own shape, in the middle 4:3 of the
 // picture, as a widescreen PC game places its status bars. What counts as that 2D: no perspective, sent by the program itself (the
 // vector unit's shapes are the 3D's, projected; the game's 2D may still test depth, as its message window does), into the buffer
 // the 3D scene is drawn in (the one with the most shapes in perspective the frame before, or the frame before that, for a game that
@@ -57,7 +58,7 @@ bool any();  // PS2_TRACE_DRAWS is set: kick() looks at this flag instead of cal
 // them in a row, so a dark moment between two scenes does not switch the shape back and forth. PS2_WIDE2D_LOG=1 prints the counts.
 //
 // The status bars of play go to the sides instead, as a widescreen PC game puts them: each keeps the distance from its own edge of the
-// screen that it has in 4:3 (left anchored: x * 3/4; right anchored: the same from the right edge). Which 2D that is comes from the
+// screen that it has in 4:3 (left anchored: x * 3/4 in 16:9; right anchored: the same from the right edge). Which 2D that is comes from the
 // game folder's hud.txt: "hud_page <page> [tbw <width>] [rows <top> <bottom>]" names a texture page the status bars come from, and
 // optionally the buffer width it is read with and the rows of the screen its pieces lie in (for a page the status bars share with
 // the message window); without the file every 2D stays in the middle. A frame is one of play when its first 2D that would be narrowed is a status bar
@@ -68,7 +69,8 @@ namespace wide2d {
 constexpr int kFlatFrames = 8;
 constexpr std::uint32_t kMin3d = 8;  // primitives with perspective or a depth test that make a frame one of 3D
 bool g_watch = false;  // widescreen, no film: count this frame's primitives (the drawing thread's own copy of the state)
-bool g_on = false;     // ... and the picture is 16:9: make the 2D narrower
+bool g_on = false;     // ... and the picture is wider than 4:3: make the 2D narrower
+float g_narrowing = 0.75f;  // ... by this much (4:3 over the picture shape), for the whole frame
 std::uint32_t g_3d = 0, g_2d = 0, g_squeezed = 0, g_other = 0;
 int g_flat_run = 0;
 bool g_flat = false;
@@ -259,8 +261,9 @@ void frame_start() {
     if (g_scene_count[most] >= kMin3d) g_scene = g_scene_fbp[most];
     for (int i = 0; i < 4; ++i) g_scene_fbp[i] = ~0u, g_scene_count[i] = 0;
     ps2::set_flat_picture(g_flat);
-    g_watch = ps2::g_options.widescreen.load(std::memory_order_relaxed) && !ps2::film_playing();
+    g_watch = ps2::picture_widened() && !ps2::film_playing();
     g_on = g_watch && !g_flat;
+    g_narrowing = ps2::picture_narrowing();
     g_3d = g_2d = g_squeezed = g_other = 0;
     hud::load();
     if (hud::g_frame == 1) hud::group();
@@ -274,6 +277,14 @@ void frame_start() {
 std::int32_t g_wrap_shift = 0;
 
 // Looks at one primitive; returns the vertices to draw it with: `out`, made narrower, or the queue's own.
+// A textured shape whose Q is beyond any perspective (2^60 and more at every corner): a game drawing 2D with S, T and Q made so that
+// S/Q and T/Q come out right. Galerians: Ash draws its films' subtitles and its motion trail so (Q 0x7FFFFFFF, set_stq); they are 2D.
+bool flat_stq(const State &s, int needed) {
+    for (int i = 0; i < needed; ++i)
+        if (!(s.queue[i].q >= 0x1p60f)) return false;
+    return needed > 0;
+}
+
 const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) {
     g_wrap_shift = 0;
     const std::uint64_t attr = (s.prmodecont & 1u) ? s.prim : ((s.prim & 7u) | (s.prmode & ~7ull));
@@ -286,7 +297,8 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
     }
     const bool textured = attr & 0x10u, uv = attr & 0x100u;
     const bool depth = ((c.test >> 16) & 1u) && ((c.test >> 17) & 3u) != 1u;  // ZTE, and ZTST not ALWAYS
-    if (textured && !uv) {
+    const bool perspective = textured && !uv && !flat_stq(s, needed);
+    if (perspective) {
         for (int i = 0; i < 4; ++i)
             if (g_scene_fbp[i] == fbp || g_scene_fbp[i] == ~0u) {
                 g_scene_fbp[i] = fbp;
@@ -295,7 +307,7 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
             }
     }
     const bool vector_unit = trace::g_path == 1;
-    if ((textured && !uv) || (depth && (vector_unit || (hud::g_depth_world && (hud::g_play_last || hud::g_moved_left + hud::g_moved_right > 0)))) || prim == 0) {
+    if (perspective || (depth && (vector_unit || (hud::g_depth_world && (hud::g_play_last || hud::g_moved_left + hud::g_moved_right > 0)))) || prim == 0) {
         g_3d += prim != 0;
         return s.queue;
     }
@@ -358,11 +370,12 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
         else if (lo / 16 >= r.right_start) { anchor = 1; ++hud::g_moved_right; }
         break;
     }
-    // from the middle, the left edge or the right edge, a quarter closer to it
+    // from the middle, the left edge or the right edge, a quarter closer to it in 16:9 (g_narrowing). The distances are 1/16 pixels,
+    // well inside a float's exact integers, and the product is cut toward zero: in 16:9 exactly the old integer (x - fixed) * 3 / 4.
     const std::int32_t fixed = anchor < 0 ? ofx : anchor > 0 ? ofx + w16 : ofx + w16 / 2;
     for (int i = 0; i < needed; ++i) {
         out[i] = s.queue[i];
-        out[i].x = static_cast<std::uint32_t>(fixed + (static_cast<std::int32_t>(s.queue[i].x) - fixed) * 3 / 4);
+        out[i].x = static_cast<std::uint32_t>(fixed + static_cast<std::int32_t>(static_cast<float>(static_cast<std::int32_t>(s.queue[i].x) - fixed) * g_narrowing));
     }
     if (textured && anchor == 0 && !hud::g_wraps.empty() && hud::g_frame != 1 && !hud::g_play_last && width == 640u && prim >= 3 && prim <= 6) {
         std::uint32_t u0 = ~0u, u1 = 0, v0 = ~0u, v1 = 0;
@@ -370,7 +383,7 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
             u0 = std::min(u0, s.queue[i].u), u1 = std::max(u1, s.queue[i].u), v0 = std::min(v0, s.queue[i].v), v1 = std::max(v1, s.queue[i].v);
         for (const hud::WrapRule &r : hud::g_wraps)
             if (tbp >= r.first && tbp <= r.last && static_cast<int>(u1 - u0) == r.tile_w * 16 && static_cast<int>(v1 - v0) == r.tile_h * 16) {
-                g_wrap_shift = r.period * 16 * 3 / 4;
+                g_wrap_shift = static_cast<std::int32_t>(static_cast<float>(r.period * 16) * g_narrowing);
                 break;
             }
     }
@@ -1231,7 +1244,9 @@ static void draw_one(const State &s, const Vertex *q, int needed) {
     const std::uint64_t sc = s.ctx[ci].scissor;
     const int x0 = static_cast<int>(sc & 0x7FFu), x1 = static_cast<int>((sc >> 16) & 0x7FFu);
     const int width = static_cast<int>((s.ctx[ci].frame >> 16) & 0x3Fu) * 64;
-    const int mid0 = width / 8, mid1 = width * 7 / 8 - 1;  // where a 4:3 picture's 0 and 640 lie after narrowing
+    // where a 4:3 picture's 0 and 640 lie after narrowing (width / 8 and width * 7 / 8 in 16:9)
+    const int strip = static_cast<int>(static_cast<float>(width) * (1.0f - wide2d::g_narrowing) / 2.0f);
+    const int mid0 = strip, mid1 = width - strip - 1;
     static State held;  // (the state is large: one copy, not one on the stack per tile)
     held = s;
     const auto part = [&](int a, int b, const Vertex *v) {
@@ -1243,10 +1258,13 @@ static void draw_one(const State &s, const Vertex *q, int needed) {
     };
     part(mid0, mid1, q);
     Vertex copy[3];
-    for (const int side : {-1, 1}) {
-        for (int i = 0; i < needed; ++i) copy[i] = q[i], copy[i].x = static_cast<std::uint32_t>(static_cast<std::int32_t>(q[i].x) + side * wide2d::g_wrap_shift);
-        side < 0 ? part(x0, mid0 - 1, copy) : part(mid1 + 1, x1, copy);
-    }
+    // one copy a side in 16:9; wider than that (ultrawide), as many periods out as the strip beside the middle needs
+    const int copies = wide2d::g_narrowing < 0.75f && wide2d::g_wrap_shift > 0 ? (strip * 16 + wide2d::g_wrap_shift - 1) / wide2d::g_wrap_shift : 1;
+    for (const int side : {-1, 1})
+        for (int n = 1; n <= copies; ++n) {
+            for (int i = 0; i < needed; ++i) copy[i] = q[i], copy[i].x = static_cast<std::uint32_t>(static_cast<std::int32_t>(q[i].x) + side * n * wide2d::g_wrap_shift);
+            side < 0 ? part(x0, mid0 - 1, copy) : part(mid1 + 1, x1, copy);
+        }
     ++g_setup_generation;
 }
 
