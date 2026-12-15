@@ -374,6 +374,11 @@ struct Replay {
     std::uint64_t chain = 0;
     std::map<std::uint64_t, std::vector<std::pair<int, PadSample>>> pads;
     std::map<std::uint64_t, std::uint32_t> checks;
+    // Each port as the recording last gave it. The game keeps a pad as it was last given (apply), but the frame's own pad state
+    // (g_pad_taken in system.cpp, what the free camera reads) is the recording's in every frame, not only where it changed: with only
+    // that, the free camera saw the stick at rest between two changes, and a run that turned it did not replay.
+    PadSample held[2]{};
+    bool have[2] = {false, false};
 };
 Replay g_rep;
 
@@ -400,9 +405,12 @@ void pads_hook(PadSample (&pads)[kPads], unsigned &apply) {
         const auto it = g_rep.pads.find(g_frames);
         if (it != g_rep.pads.end())
             for (const auto &entry : it->second) {
-                pads[entry.first] = entry.second;
+                g_rep.held[entry.first] = entry.second;
+                g_rep.have[entry.first] = true;
                 apply |= 1u << entry.first;
             }
+        for (int p = 0; p < 2; ++p)
+            if (g_rep.have[p]) pads[p] = g_rep.held[p];
         return;
     }
     if (!g_rec.file) return;
