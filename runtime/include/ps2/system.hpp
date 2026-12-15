@@ -59,8 +59,10 @@ struct Options {
     std::atomic<bool> motion_blur{true};
     // Free camera: on lets the right stick turn a game's camera where a patch hooks its look-at (generated.hpp, look_at, and the look
     // lines that keep the game's own use of the stick out and turn its moves with the camera); off keeps the game's own camera and
-    // controls. The quick menu can switch it while the game runs.
-    std::atomic<bool> free_camera{true};
+    // controls. Experimental, so off until --free-camera or keys.ini's free_camera = on turns it on (--no-free-camera keeps it off,
+    // free_camera_off). The quick menu can switch it while the game runs.
+    std::atomic<bool> free_camera{false};
+    bool free_camera_off = false;
     std::atomic<int> fps_counter{0};      // on the screen: 0 nothing, 1 the frame rates, 2 the rates and a graph of frame times (video.hpp)
     std::atomic<int> vsync{0};            // 0 fast, 1 on, 2 off (video.hpp, set_vsync)
     // HDR output (gpu.cpp, read at every picture): on uses the screen's HDR mode when Windows has it on for the window's screen (Direct3D 12).

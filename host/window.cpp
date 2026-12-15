@@ -1213,7 +1213,7 @@ void menu_command(quickmenu::Command c, int step) {
         ps2::g_options.free_camera = on;
         g_keys.free_camera = on ? 1 : 0;
         rewrite_keys_file([on](const std::string &t) { return keymap::with_free_camera(t, on); }, "free camera");
-        set_notice(on ? "Free camera on (right stick)" : "Free camera off");
+        set_notice(on ? "Free camera on (experimental, right stick)" : "Free camera off");
         std::fprintf(stderr, "[menu] free camera %s\n", on ? "on" : "off");
         break;
     }
@@ -2139,9 +2139,10 @@ bool open_window(bool fullscreen) {
     // motion blur: --no-motion-blur, else the 'motion_blur' line of keys.ini (the quick menu switches it while the game runs)
     if (ps2::g_options.motion_blur && g_keys.motion_blur == 0) ps2::g_options.motion_blur = false;
     if (!ps2::g_options.motion_blur) std::fprintf(stderr, "[video] motion blur off\n");
-    // the free camera: --no-free-camera, else the 'free_camera' line of keys.ini (the quick menu switches it while the game runs)
-    if (ps2::g_options.free_camera && g_keys.free_camera == 0) ps2::g_options.free_camera = false;
-    if (!ps2::g_options.free_camera) std::fprintf(stderr, "[input] free camera off\n");
+    // the free camera (experimental, off by default): --free-camera or --no-free-camera, else the 'free_camera' line of keys.ini (the
+    // quick menu switches it while the game runs)
+    if (!ps2::g_options.free_camera && !ps2::g_options.free_camera_off && g_keys.free_camera == 1) ps2::g_options.free_camera = true;
+    if (ps2::g_options.free_camera) std::fprintf(stderr, "[input] free camera on (experimental)\n");
     // the 'vsync' and 'show_fps' lines (the quick menu switches both while the game runs)
     ps2::g_options.vsync = g_keys.vsync;
     ps2::g_options.fps_counter = g_keys.fps_counter;
