@@ -56,8 +56,13 @@ namespace ps2 {
     X(bool, motion_blur_off, (), ())                                                                                           \
     X(std::uint32_t, widescreen_scale, (std::uint32_t bits), (bits))                                                           \
     X(std::uint32_t, widescreen_widen, (std::uint32_t bits), (bits))                                                           \
-    X(void, look_at, (std::uint32_t eye, std::uint32_t target), (eye, target))                                                 \
-    X(void, look_at_end, (), ())
+    X(void, look_at, (std::uint32_t eye, std::uint32_t target, std::uint32_t below), (eye, target, below))                     \
+    X(void, look_at_end, (), ())                                                                                               \
+    X(void, look_play, (bool play), (play))                                                                                    \
+    X(bool, look_hide, (), ())                                                                                                 \
+    X(bool, look_key, (), ())                                                                                                  \
+    X(std::uint32_t, look_yaw, (std::uint32_t bits), (bits))                                                                   \
+    X(void, look_stick, (bool left), (left))
 
 struct EeLiveHost {
     std::uint64_t layout;            // sizeof(Cpu) and friends: a library built for another layout is refused

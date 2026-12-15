@@ -201,6 +201,7 @@ std::string with_widescreen(const std::string &file_text, int shape) {
     return with_line(file_text, "widescreen", std::string("widescreen = ") + (shape == 2 ? "ultrawide" : shape == 1 ? "on" : "off"));
 }
 std::string with_motion_blur(const std::string &file_text, bool on) { return with_line(file_text, "motionblur", std::string("motion_blur = ") + (on ? "on" : "off")); }
+std::string with_free_camera(const std::string &file_text, bool on) { return with_line(file_text, "freecamera", std::string("free_camera = ") + (on ? "on" : "off")); }
 std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
 
 bool is_reserved(int input) {
@@ -339,6 +340,13 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             if (v == "on" || v == "1" || v == "yes") config.motion_blur = 1;
             else if (v == "off" || v == "0" || v == "no") config.motion_blur = 0;
             else bad("motion_blur is on or off, ignored");
+            continue;
+        }
+        if (name == "freecamera") {
+            const std::string v = squash(value);
+            if (v == "on" || v == "1" || v == "yes") config.free_camera = 1;
+            else if (v == "off" || v == "0" || v == "no") config.free_camera = 0;
+            else bad("free_camera is on or off, ignored");
             continue;
         }
         if (name == "stickdeadzone") {
@@ -518,6 +526,10 @@ std::string default_file_text() {
         "# as it is, so whatever moves stays sharp. The quick menu (F1) switches it while you play and writes it here. --no-motion-blur\n"
         "# wins over on.\n"
         "# motion_blur = on\n"
+        "\n# Free camera: on (the default) lets the right stick turn the camera of a game whose build hooks it, and the game's moves\n"
+        "# follow it where the build says how (R3 puts the game's camera back); off keeps the game's own camera and right stick. The\n"
+        "# quick menu (F1) switches it while you play and writes it here. --no-free-camera wins over on.\n"
+        "# free_camera = on\n"
         "\n# How pictures wait for the screen. fast: the newest picture at each refresh, with no tearing and no waiting (the default).\n"
         "# on: every picture waits for a refresh (the steadiest motion, a little more delay). off: each picture at once (the least\n"
         "# delay, and a tear line can show). The quick menu (F1) switches it while you play and writes it here.\n"

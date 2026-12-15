@@ -388,6 +388,7 @@ int main(int argc, char **argv) {
             if (ratio > 0.5 && ratio < 10.0) ps2::g_options.screen_aspect = static_cast<float>(ratio);
         }
         else if (a == "--no-motion-blur") ps2::g_options.motion_blur = false;
+        else if (a == "--no-free-camera") ps2::g_options.free_camera = false;
         else if (a == "--press" && i + 1 < argc) {
             ps2::Press press;
             if (ps2::parse_press(argv[++i], press)) ps2::g_options.presses.push_back(press);

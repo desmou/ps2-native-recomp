@@ -325,8 +325,28 @@ private:
         if (t.cond_addr == kToggleLookAt || t.cond_addr == kToggleLookAtEnd) {
             if (t.word != i.word) throw std::runtime_error(std::format("toggle at {:08X}: look_at names the instruction there", i.pc));
             simple(i);
-            if (t.cond_addr == kToggleLookAt) line(std::format("look_at(c.r[{}].w[0], c.r[{}].w[0]);", t.value & 31u, (t.value >> 8) & 31u));
+            if (t.cond_addr == kToggleLookAt)
+                line(std::format("look_at(c.r[{}].w[0], c.r[{}].w[0], {}u);", t.value & 31u, (t.value >> 8) & 31u, t.values.empty() ? 0u : t.values[0]));
             else line("look_at_end();");
+            return;
+        }
+        if (t.cond_addr >= kToggleLookStick && t.cond_addr <= kToggleLookPlay) {
+            if (t.word != i.word) throw std::runtime_error(std::format("toggle at {:08X}: a look line names the instruction there", i.pc));
+            simple(i);
+            const std::uint32_t r = t.value & 31u;
+            if (t.cond_addr == kToggleLookPlay) {
+                std::string any;
+                for (const std::uint32_t mode : t.values) any += std::format("{}c.r[{}].w[0] == {}", any.empty() ? "" : " || ", r, hex(mode));
+                line(std::format("look_play({});", any.empty() ? "false" : any));
+            } else if (t.cond_addr == kToggleLookHide) {
+                line(std::format("if (look_hide()) c.r[{}].d[0] = 0;", r));
+            } else if (t.cond_addr == kToggleLookKey) {
+                line(std::format("if (look_key()) c.r[{}].d[0] &= ~std::uint64_t{{{}}};", r, hex(t.values.at(0))));
+            } else if (t.cond_addr == kToggleLookYaw) {
+                line(std::format("{} = look_yaw({});", f(r), f(r)));
+            } else {
+                line(std::format("look_stick(c.r[{}].w[0] != 0u);", r));
+            }
             return;
         }
         if (t.cond_addr == kToggleWidescreen) line("if (widescreen_on()) {");
