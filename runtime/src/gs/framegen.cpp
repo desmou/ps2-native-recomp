@@ -163,43 +163,166 @@ template <typename Fn> void samples(std::uint32_t n, Fn &&fn) {
     for (std::uint32_t k = 0; k < count; ++k) fn(count > 1 ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(k) * (n - 1) / (count - 1)) : 0u);
 }
 
+// The groups of the picture before by key and by where their corners are: squares of kCell pixels. A group's move is the middle one of its
+// sampled corners' moves, so of any group that moved less than the best found so far, more than half of the corners moved less: among
+// the first corners_looked() of them one did. Each group is filed under those corners and looked for around its own, nearest first, as
+// far as the best move found: the groups found are those found when each one was compared with every group of its key (but for rounding:
+// 4 of 1.7 million in 1700 pictures), which Galerians: Ash (some 7000 small groups of a few keys in a room) made 6 million comparisons a
+// picture, and at 120 a second the game ran at a seventh of its speed. (Looking near each group's place in the drawing order instead took a neighbour for a group in a turning view, and one
+// place for each group lost the large ones near the camera, whose corners beyond its plane are thrown across the picture.)
+constexpr float kCell = 64.0f;
+constexpr std::int32_t kRings = static_cast<std::int32_t>(kMaxMove / kCell) + 2;
+std::uint32_t corners_looked(std::uint32_t verts) {
+    const std::uint32_t sampled = std::min<std::uint32_t>(verts, 8);
+    return sampled - (sampled - 1) / 2;
+}
+// the vertex of a group's k-th sampled corner, as samples() spreads them
+std::uint32_t sample_at(std::uint32_t verts, std::uint32_t k) {
+    const std::uint32_t count = std::min<std::uint32_t>(verts, 8);
+    return count > 1 ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(k) * (verts - 1) / (count - 1)) : 0u;
+}
+struct Filed {
+    std::uint32_t group;
+    float x, y;
+};
+// The squares that hold any, in a table of their own (open addressing: a std::unordered_map took most of the time), and their groups.
+struct Grid {
+    struct Square {
+        std::uint64_t key;
+        std::uint32_t begin, end;  // its entries; end 0: a free place
+    };
+    std::vector<Filed> entries;  // by square
+    std::vector<Square> squares;
+    std::uint64_t mask = 0;
+    std::vector<std::uint64_t> keys;  // (while filling) each one's square
+    std::vector<Filed> found;         // (while filling) in the order found
+    Square *place(std::uint64_t key) {
+        for (std::uint64_t i = key & mask;; i = (i + 1) & mask)
+            if (!squares[i].end || squares[i].key == key) return &squares[i];
+    }
+    const Square *find(std::uint64_t key) const {
+        for (std::uint64_t i = key & mask;; i = (i + 1) & mask) {
+            const Square &q = squares[i];
+            if (!q.end) return nullptr;
+            if (q.key == key) return &q;
+        }
+    }
+    // the squares counted, then the groups put in their places (no sorting: it took as long as the looking)
+    void fill() {
+        std::size_t size = 16;
+        while (size < 2 * keys.size()) size *= 2;
+        squares.assign(size, Square{0, 0, 0});
+        mask = size - 1;
+        for (const std::uint64_t key : keys) {
+            Square *q = place(key);
+            q->key = key;
+            ++q->end;
+        }
+        std::uint32_t next = 0;
+        for (Square &q : squares)
+            if (q.end) next += q.end, q.begin = q.end = next;  // filled from the end down
+        entries.resize(found.size());
+        for (std::size_t i = found.size(); i-- > 0;) entries[--place(keys[i])->begin] = found[i];
+    }
+};
+std::int32_t square_of(float v) { return static_cast<std::int32_t>(std::floor(v / kCell)); }
+// a square of a key's k-th corners (`corner_key` the key and k mixed)
+std::uint64_t square_key(std::uint64_t corner_key, std::int32_t sx, std::int32_t sy) {
+    return mix(corner_key, (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sx)) << 32) | static_cast<std::uint32_t>(sy));
+}
+bool placeable(const Vert &v) { return std::fabs(v.x) < 1e6f && std::fabs(v.y) < 1e6f; }  // (false for a NaN too)
+
 // Finds each group of `now` (drawn into `fbp`) in `old` (drawn into `old_fbp`: the same buffer, or for a game that draws each picture into
 // one of two buffers in turn, the other). Returns the part of the scene's vertices that was found, and sets `moving`.
+std::uint64_t g_checks = 0;  // PS2_FG_LOG=2: groups of the picture before compared in the last match()
 float match(Picture &now, const Picture &old, std::uint32_t fbp, std::uint32_t old_fbp, bool &moving) {
     moving = false;
-    std::unordered_multimap<std::uint64_t, std::uint32_t> index;
-    index.reserve(old.groups.size());
-    for (std::uint32_t i = 0; i < old.groups.size(); ++i)
-        if (old.groups[i].fbp == old_fbp && old.groups[i].verts) index.emplace(old.groups[i].key, i);
+    g_checks = 0;
     std::vector<char> taken(old.groups.size(), 0);
+    static std::vector<std::uint32_t> seen;  // the group of `now` a group of `old` was last compared for (+1), kept for its memory
+    seen.assign(old.groups.size(), 0);
+    static Grid grid;  // kept for its memory
+    const auto fill = [&](bool loose) {
+        grid.keys.clear();
+        grid.found.clear();
+        for (std::uint32_t i = 0; i < old.groups.size(); ++i) {
+            const Group &o = old.groups[i];
+            if (taken[i] || o.fbp != old_fbp || !o.verts || (loose && !o.textured)) continue;
+            const Vert *b = old.verts.data() + o.first_vert;
+            for (std::uint32_t k = 0, n = corners_looked(o.verts); k < n; ++k) {
+                const Vert &v = b[sample_at(o.verts, k)];
+                if (!placeable(v)) continue;
+                grid.keys.push_back(square_key(mix(loose ? o.loose : o.key, k), square_of(v.x), square_of(v.y)));
+                grid.found.push_back(Filed{i, v.x, v.y});
+            }
+        }
+        grid.fill();
+    };
     std::uint64_t total = 0, found = 0;
     float largest = 0.0f;
-    // the nearest group of the picture before among `range` that is the same kind of thing (and from the same texture, `same_texture`)
-    const auto nearest = [&](const Group &g, auto range, bool same_texture, float &best_move) {
+    // the nearest group of the picture before that is the same kind of thing (and from the same texture, unless `loose`); of two as near,
+    // the one drawn first
+    const auto nearest = [&](std::uint32_t gi, bool loose, float &best_move) {
+        best_move = kMaxMove;
+        if (grid.entries.empty()) return -1;
+        const Group &g = now.groups[gi];
+        const std::uint64_t key = loose ? g.loose : g.key;
         const Vert *a = now.verts.data() + g.first_vert;
         std::int32_t best = -1;
-        best_move = kMaxMove;
-        for (auto it = range.first; it != range.second; ++it) {
-            const std::uint32_t oi = it->second;
-            if (taken[oi]) continue;
+        const auto look = [&](std::uint32_t oi) {
+            if (taken[oi] || seen[oi] == gi + 1) return;
+            seen[oi] = gi + 1;
+            ++g_checks;
             const Group &o = old.groups[oi];
-            if (o.verts != g.verts || o.prim != g.prim || (same_texture && o.tbp != g.tbp) || o.zclass != g.zclass) continue;
+            if ((loose ? o.loose : o.key) != key || o.verts != g.verts || o.prim != g.prim || (!loose && o.tbp != g.tbp) || o.zclass != g.zclass) return;
             const Vert *b = old.verts.data() + o.first_vert;
+            // the middle one of the moves: a corner that jumped (it crossed the camera's plane) does not speak for the group. Squared,
+            // and given up once more corners moved further than the best move than the middle one allows.
+            const std::uint32_t count = std::min<std::uint32_t>(g.verts, 8), allowed = count - ((count - 1) / 2 + 1);
+            const float limit = best_move * best_move;
             bool same = true;
             float moves[8];
-            std::uint32_t n = 0;
+            std::uint32_t n = 0, further = 0;
             samples(g.verts, [&](std::uint32_t k) {
+                if (!same || further > allowed) return;
                 if (g.textured && (std::fabs(a[k].u - b[k].u) > kMaxTexMove || std::fabs(a[k].v - b[k].v) > kMaxTexMove)) same = false;
-                const float d = std::hypot(a[k].x - b[k].x, a[k].y - b[k].y);
-                moves[n++] = d == d ? d : 1e9f;
+                const float dx = a[k].x - b[k].x, dy = a[k].y - b[k].y, d = dx * dx + dy * dy;
+                moves[n++] = d == d ? d : 1e18f;
+                further += !(d <= limit);
             });
-            if (!same) continue;
-            // the middle one of the moves: a corner that jumped (it crossed the camera's plane) does not speak for the group
-            std::sort(moves, moves + n);
-            const float move = moves[(n - 1) / 2];
-            if (move < best_move) {
+            if (!same || further > allowed) return;
+            std::nth_element(moves, moves + (n - 1) / 2, moves + n);
+            const float move = std::sqrt(moves[(n - 1) / 2]);
+            if (move < best_move || (move == best_move && best >= 0 && oi < static_cast<std::uint32_t>(best))) {
                 best_move = move;
                 best = static_cast<std::int32_t>(oi);
+            }
+        };
+        for (std::uint32_t k = 0, n = corners_looked(g.verts); k < n; ++k) {
+            const Vert &v = a[sample_at(g.verts, k)];
+            if (!placeable(v)) continue;
+            const float px = v.x, py = v.y;
+            const std::uint64_t corner_key = mix(key, k);
+            const auto square = [&](std::int32_t sx, std::int32_t sy) {
+                // nothing in a square further than the best move
+                const float x0 = static_cast<float>(sx) * kCell, y0 = static_cast<float>(sy) * kCell;
+                const float dx = std::max({x0 - px, px - (x0 + kCell), 0.0f}), dy = std::max({y0 - py, py - (y0 + kCell), 0.0f});
+                if (dx * dx + dy * dy > best_move * best_move) return;
+                const Grid::Square *q = grid.find(square_key(corner_key, sx, sy));
+                if (!q) return;
+                for (std::uint32_t i = q->begin; i < q->end; ++i) {
+                    const Filed &e = grid.entries[i];
+                    const float ex = e.x - px, ey = e.y - py;
+                    if (ex * ex + ey * ey <= best_move * best_move) look(e.group);
+                }
+            };
+            const std::int32_t cx = square_of(px), cy = square_of(py);
+            square(cx, cy);
+            for (std::int32_t r = 1; r <= kRings; ++r) {
+                // the squares r away hold nothing nearer than r - 1 squares
+                if (static_cast<float>(r - 1) * kCell > best_move) break;
+                for (std::int32_t d = -r; d <= r; ++d) square(cx + d, cy - r), square(cx + d, cy + r);
+                for (std::int32_t d = -r + 1; d <= r - 1; ++d) square(cx - r, cy + d), square(cx + r, cy + d);
             }
         }
         return best;
@@ -210,28 +333,29 @@ float match(Picture &now, const Picture &old, std::uint32_t fbp, std::uint32_t o
         largest = std::max(largest, move);
         if (g.zclass == kDepth) found += g.verts;
     };
+    fill(false);
     for (std::uint32_t gi = 0; gi < now.groups.size(); ++gi) {
         Group &g = now.groups[gi];
         if (g.fbp != fbp || !g.verts) continue;
         if (g.zclass == kDepth) total += g.verts;
         float move;
-        const std::int32_t best = nearest(g, index.equal_range(g.key), true, move);
+        const std::int32_t best = nearest(gi, false, move);
         if (best >= 0) take(g, best, move);
     }
     // A second look for what was not found, without the texture's address: a game that streams its textures into video memory each
     // picture puts them somewhere else when one thing more or less is drawn before them. In Contra a player blinking after a hit or an
     // enemy flashing as it is hit moved the textures of everything drawn after it, nothing was found again, every second picture was
     // taken for a cut and none was made for it, and the whole scene stood still and went on in turn (a flicker in time with the flash).
-    // The shape, the number of vertices, the texture coordinates and a place nearby still have to agree.
-    std::unordered_multimap<std::uint64_t, std::uint32_t> loose;
-    for (std::uint32_t i = 0; i < old.groups.size(); ++i)
-        if (!taken[i] && old.groups[i].fbp == old_fbp && old.groups[i].verts) loose.emplace(old.groups[i].loose, i);
-    if (!loose.empty())
+    // The shape, the number of vertices, the texture coordinates and a place nearby still have to agree. (A group without a texture was
+    // looked for so already.)
+    seen.assign(old.groups.size(), 0);
+    fill(true);
+    if (!grid.entries.empty())
         for (std::uint32_t gi = 0; gi < now.groups.size(); ++gi) {
             Group &g = now.groups[gi];
-            if (g.fbp != fbp || !g.verts || g.match >= 0) continue;
+            if (g.fbp != fbp || !g.verts || g.match >= 0 || !g.textured) continue;
             float move;
-            const std::int32_t best = nearest(g, loose.equal_range(g.loose), false, move);
+            const std::int32_t best = nearest(gi, true, move);
             if (best >= 0) take(g, best, move);
         }
     moving = largest > 0.05f;
@@ -516,8 +640,8 @@ bool end_picture(std::uint32_t fbp, std::uint32_t dbx, std::uint32_t dby, std::u
                 const float d = std::hypot(a.x - b.x, a.y - b.y);
                 if (d < 1.5f * kMaxMove) far = std::max(far, d), sum += d, ++moved;
             }
-            std::fprintf(stderr, "[fg] scene %llu: %u groups (%u write depth), %u found again (%.0f%% of the depth vertices), %zu triangles' corners, moving %d, first corners moved %.1f on average, %.1f at most\n",
-                         static_cast<unsigned long long>(g_scene.serial), groups, depth_groups, matched, part * 100.0f, g_scene.vertices.size(), g_scene.moving ? 1 : 0, moved ? sum / moved : 0.0f, far);
+            std::fprintf(stderr, "[fg] scene %llu: %u groups (%u write depth), %u found again (%.0f%% of the depth vertices), %zu triangles' corners, moving %d, first corners moved %.1f on average, %.1f at most; %llu compared\n",
+                         static_cast<unsigned long long>(g_scene.serial), groups, depth_groups, matched, part * 100.0f, g_scene.vertices.size(), g_scene.moving ? 1 : 0, moved ? sum / moved : 0.0f, far, static_cast<unsigned long long>(g_checks));
         }
         std::swap(g_last, now);
         out.scene = &g_scene;
