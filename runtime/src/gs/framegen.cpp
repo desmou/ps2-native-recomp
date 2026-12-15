@@ -47,6 +47,7 @@ struct Group {
     std::uint8_t prim = 0, zclass = kDepth;
     bool blend = false, textured = false;
     std::uint16_t sc[4] = {};  // scissor x0, y0, x1, y1, inclusive
+    std::uint16_t ofy = 0;     // XYOFFSET's y (Boundary::steady)
     std::uint64_t key = 0;
     std::uint64_t loose = 0;   // the key without the texture's address (match(): the second look)
     std::int32_t match = -1;   // the group of the picture before that this one is
@@ -85,6 +86,9 @@ Scene g_scene;     // what end_picture hands out
 std::uint64_t g_serials = 0;
 std::uint64_t g_before_serial = 0;                 // the scene before g_scene, for a game that shows its scene one picture late
 std::uint32_t g_before_fbp = kNone;
+// The height the last scene was drawn at (XYOFFSET's y), and whether the one before it was drawn at the same (Boundary::steady)
+std::uint32_t g_scene_ofy = kNone;
+bool g_steady = false;
 std::vector<std::uint32_t> g_targets[2];           // the buffers drawn into in this picture and the one before (blocks)
 
 std::uint64_t mix(std::uint64_t a, std::uint64_t b) {
@@ -128,6 +132,7 @@ void begin_group(const State &s) {
     g.sc[2] = static_cast<std::uint16_t>((c.scissor >> 16) & 0x7FFu);
     g.sc[1] = static_cast<std::uint16_t>((c.scissor >> 32) & 0x7FFu);
     g.sc[3] = static_cast<std::uint16_t>((c.scissor >> 48) & 0x7FFu);
+    g.ofy = static_cast<std::uint16_t>((c.xyoffset >> 32) & 0xFFFFu);
     r.pic.groups.push_back(g);
     r.generation = g_setup_generation;
     r.open = true;
@@ -146,8 +151,8 @@ void close_groups(Picture &p) {
         const bool last = i + 1 == p.groups.size();
         g.verts = (last ? static_cast<std::uint32_t>(p.verts.size()) : p.groups[i + 1].first_vert) - g.first_vert;
         g.prims = (last ? static_cast<std::uint32_t>(p.prims.size()) : p.groups[i + 1].first_prim) - g.first_prim;
-        g.key = mix(mix(mix(mix(g.prim, g.verts), g.tbp), (static_cast<std::uint64_t>(g.tpsm) << 8) | (g.blend ? 2u : 0u) | (g.textured ? 1u : 0u) | (static_cast<std::uint64_t>(g.zclass) << 4)), g.fbp);
-        g.loose = mix(mix(mix(g.prim, g.verts), (static_cast<std::uint64_t>(g.tpsm) << 8) | (g.blend ? 2u : 0u) | (g.textured ? 1u : 0u) | (static_cast<std::uint64_t>(g.zclass) << 4)), g.fbp);
+        g.key = mix(mix(mix(g.prim, g.verts), g.tbp), (static_cast<std::uint64_t>(g.tpsm) << 8) | (g.blend ? 2u : 0u) | (g.textured ? 1u : 0u) | (static_cast<std::uint64_t>(g.zclass) << 4));
+        g.loose = mix(mix(g.prim, g.verts), (static_cast<std::uint64_t>(g.tpsm) << 8) | (g.blend ? 2u : 0u) | (g.textured ? 1u : 0u) | (static_cast<std::uint64_t>(g.zclass) << 4));
         g.match = -1;
     }
 }
@@ -158,13 +163,14 @@ template <typename Fn> void samples(std::uint32_t n, Fn &&fn) {
     for (std::uint32_t k = 0; k < count; ++k) fn(count > 1 ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(k) * (n - 1) / (count - 1)) : 0u);
 }
 
-// Finds each group of `now` (drawn into `fbp`) in `old`. Returns the part of the scene's vertices that was found, and sets `moving`.
-float match(Picture &now, const Picture &old, std::uint32_t fbp, bool &moving) {
+// Finds each group of `now` (drawn into `fbp`) in `old` (drawn into `old_fbp`: the same buffer, or for a game that draws each picture into
+// one of two buffers in turn, the other). Returns the part of the scene's vertices that was found, and sets `moving`.
+float match(Picture &now, const Picture &old, std::uint32_t fbp, std::uint32_t old_fbp, bool &moving) {
     moving = false;
     std::unordered_multimap<std::uint64_t, std::uint32_t> index;
     index.reserve(old.groups.size());
     for (std::uint32_t i = 0; i < old.groups.size(); ++i)
-        if (old.groups[i].fbp == fbp && old.groups[i].verts) index.emplace(old.groups[i].key, i);
+        if (old.groups[i].fbp == old_fbp && old.groups[i].verts) index.emplace(old.groups[i].key, i);
     std::vector<char> taken(old.groups.size(), 0);
     std::uint64_t total = 0, found = 0;
     float largest = 0.0f;
@@ -219,7 +225,7 @@ float match(Picture &now, const Picture &old, std::uint32_t fbp, bool &moving) {
     // The shape, the number of vertices, the texture coordinates and a place nearby still have to agree.
     std::unordered_multimap<std::uint64_t, std::uint32_t> loose;
     for (std::uint32_t i = 0; i < old.groups.size(); ++i)
-        if (!taken[i] && old.groups[i].fbp == fbp && old.groups[i].verts) loose.emplace(old.groups[i].loose, i);
+        if (!taken[i] && old.groups[i].fbp == old_fbp && old.groups[i].verts) loose.emplace(old.groups[i].loose, i);
     if (!loose.empty())
         for (std::uint32_t gi = 0; gi < now.groups.size(); ++gi) {
             Group &g = now.groups[gi];
@@ -420,6 +426,8 @@ void forget() {
     g_scene = Scene{};
     g_before_serial = 0;
     g_before_fbp = kNone;
+    g_scene_ofy = kNone;
+    g_steady = false;
     g_targets[0].clear();
     g_targets[1].clear();
 }
@@ -474,9 +482,14 @@ bool end_picture(std::uint32_t fbp, std::uint32_t dbx, std::uint32_t dby, std::u
                     if (n > zbest) zbest = n, zbp = g.zbp, zpsm = g.zpsm;
                 }
         }
+        const std::uint32_t ofy = now.groups[static_cast<std::uint32_t>(first_scene)].ofy;
+        g_steady = g_scene_ofy == ofy;
+        g_scene_ofy = ofy;
         bool moving = false;
         float part = 0.0f;
-        if (g_last.serial && g_last.fbp == best) part = match(now, g_last, best, moving);
+        // The scene before was drawn into the same buffer, or (two buffers in turn, as Galerians: Ash draws) into the one shown now while
+        // this one was drawn into the other.
+        if (g_last.serial && (g_last.fbp == best || g_last.fbp == fbp)) part = match(now, g_last, best, g_last.fbp, moving);
         if (part < 0.35f)  // another scene (a cut): nothing in it moves from the one before
             for (Group &g : now.groups) g.match = -1;
         (void)moving;
@@ -515,11 +528,17 @@ bool end_picture(std::uint32_t fbp, std::uint32_t dbx, std::uint32_t dby, std::u
         g_before_fbp = g_scene.fbp;
         g_scene.serial = 0;
     }
+    out.steady = g_steady;
     const Picture &pic = have ? g_last : now;  // the groups of this picture
     // What the display shows now. The scene just drawn, when it was drawn into the shown buffer or copied there after it was done; the scene
     // before, when the picture begins with a copy of that scene's buffer to the shown one (the game shows each scene one picture late).
     if (have && fbp == pic.fbp) {
         out.shown = g_scene.serial;
+        out.dx = -static_cast<std::int32_t>(dbx), out.dy = -static_cast<std::int32_t>(dby);
+    } else if (have && before_serial && before_fbp == fbp && before_fbp != pic.fbp &&
+               std::none_of(pic.groups.begin(), pic.groups.end(), [fbp](const Group &g) { return g.fbp == fbp && g.prims; })) {
+        // two buffers in turn: the game drew this scene into one while the other, with the scene before, is shown
+        out.shown = before_serial;
         out.dx = -static_cast<std::int32_t>(dbx), out.dy = -static_cast<std::int32_t>(dby);
     } else {
         for (std::uint32_t i = 0; i < pic.groups.size(); ++i) {

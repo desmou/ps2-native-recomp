@@ -23,12 +23,17 @@ namespace recomp {
 // register by the picture shape's narrowing, 4:3 over the shape (ps2::widescreen_scale: 3/4 in 16:9, less in ultrawide, 1 in 4:3):
 // a game's horizontal projection factor, so that its 3D can fill any shape and not only 16:9. kToggleWidescreenWiden is the same but
 // divides by that narrowing (ps2::widescreen_widen: 4/3 in 16:9): a screen width the game culls by, so that the culling widens with
-// the picture.
+// the picture. kToggleLookAt keeps the instruction (`word` is the ELF's own) and after it lets the player's free camera (the right stick,
+// ps2::look_at) move a look-at camera of the game's: `value` names the registers that hold the addresses of its eye and of the point it
+// looks at (eye | target << 8), four floats each. kToggleLookAtEnd keeps the instruction and after it puts the eye back
+// (ps2::look_at_end): the game's own camera is only moved while the game builds its view from it.
 inline constexpr std::uint32_t kToggleWidescreen = 0xFFFFFFFFu;
 inline constexpr std::uint32_t kToggleMotionBlurOff = 0xFFFFFFFEu;
 inline constexpr std::uint32_t kToggleAlways = 0xFFFFFFFDu;
 inline constexpr std::uint32_t kToggleWidescreenScale = 0xFFFFFFFCu;
 inline constexpr std::uint32_t kToggleWidescreenWiden = 0xFFFFFFFBu;
+inline constexpr std::uint32_t kToggleLookAt = 0xFFFFFFFAu;
+inline constexpr std::uint32_t kToggleLookAtEnd = 0xFFFFFFF9u;
 struct Toggle {
     std::uint32_t word{};
     std::uint32_t cond_addr{};

@@ -83,7 +83,8 @@ struct W {
     dims: vec4<u32>,   // the made picture's width and height (inner resolution), the scene's (PS2 pixels: the landing cells)
     slots: vec4<u32>,  // where in `scratch` the new picture, the one before and the made one are; the scale
     time: vec4<f32>,   // how far from the picture before to the new one (0 to 1), one less that; PS2_FG_DEBUG: tint each pixel by how it was made
-    offs: vec4<i32>,   // where the scene's buffer lies in the picture; how many samples a side a landing cell takes of the motion picture
+    offs: vec4<i32>,   // where the scene's buffer lies in the picture; how many samples a side a landing cell takes of the motion picture;
+                       // the picture's rows for each of the buffer's (2: a display of half the lines, each row of the buffer shown twice)
 }
 @group(0) @binding(0) var<storage, read_write> scratch: array<u32>;
 @group(0) @binding(1) var<storage, read_write> landed: array<atomic<u32>>;
@@ -151,6 +152,19 @@ fn smooth_px(base: u32, at: vec2<f32>) -> vec3<f32> {
     return mix(mix(px(base, i), px(base, i + vec2<i32>(1, 0)), f.x), mix(px(base, i + vec2<i32>(0, 1)), px(base, i + vec2<i32>(1, 1)), f.x), f.y);
 }
 
+// A place of the picture (pixels of the inner resolution) in the scene's buffer, and back; a motion of the buffer in the picture.
+fn to_buf(p: vec2<f32>) -> vec2<f32> {
+    let s = f32(w.slots.w);
+    return vec2<f32>(p.x - f32(w.offs.x) * s, p.y / f32(w.offs.w) - f32(w.offs.y) * s);
+}
+fn to_pic(b: vec2<f32>) -> vec2<f32> {
+    let s = f32(w.slots.w);
+    return vec2<f32>(b.x + f32(w.offs.x) * s, (b.y + f32(w.offs.y) * s) * f32(w.offs.w));
+}
+fn pm(v: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(v.x, v.y * f32(w.offs.w));
+}
+
 // The motion picture at a place of the scene's buffer (pixels of the inner resolution); a is -1 outside it.
 fn mot(at: vec2<f32>) -> vec4<f32> {
     let c = vec2<i32>(floor(at));
@@ -173,7 +187,7 @@ fn bar_at(at: vec2<f32>, m: vec4<f32>) -> bool {
     if (m.a < 2.5 || m.a > 3.5) {
         return false;
     }
-    let q = vec2<i32>(floor(at)) + w.offs.xy * i32(w.slots.w);
+    let q = vec2<i32>(floor(to_pic(at)));
     if (q.x < 0 || q.y < 0 || q.x >= i32(w.dims.x) || q.y >= i32(w.dims.y)) {
         return false;
     }
@@ -190,9 +204,8 @@ fn effect_at(at: vec2<f32>, m: vec4<f32>) -> bool {
     if (m.a < 4.5 || m.a > 5.5) {
         return false;
     }
-    let o = w.offs.xy * i32(w.slots.w);
-    let q = vec2<i32>(floor(at)) + o;
-    let r = vec2<i32>(floor(at - m.xy * f32(w.slots.w))) + o;
+    let q = vec2<i32>(floor(to_pic(at)));
+    let r = vec2<i32>(floor(to_pic(at - m.xy * f32(w.slots.w))));
     if (q.x < 0 || q.y < 0 || q.x >= i32(w.dims.x) || q.y >= i32(w.dims.y)) {
         return false;
     }
@@ -219,7 +232,6 @@ fn smooth_like(at: vec2<f32>, mv: vec2<f32>) -> vec3<f32> {
     let b = floor(g);
     let f = g - b;
     let i = vec2<i32>(b);
-    let o = w.offs.xy * i32(w.slots.w);
     var sum = vec3<f32>(0.0, 0.0, 0.0);
     var total = 0.0;
     for (var j = 0; j < 2; j++) {
@@ -234,7 +246,7 @@ fn smooth_like(at: vec2<f32>, mv: vec2<f32>) -> vec3<f32> {
             } else {
                 part = part * (1.0 - f.y);
             }
-            let m = mot(vec2<f32>(q - o) + vec2<f32>(0.5, 0.5));
+            let m = mot(to_buf(vec2<f32>(q) + vec2<f32>(0.5, 0.5)));
             if (part > 0.0 && m.a >= 0.5 && alike(m.xy, mv)) {
                 sum += px(w.slots.x, q) * part;
                 total += part;
@@ -288,7 +300,7 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let scale = f32(w.slots.w);
     let at = vec2<f32>(gid.xy) + vec2<f32>(0.5, 0.5);
-    let b = at - vec2<f32>(w.offs.xy) * scale;  // in the scene's buffer
+    let b = to_buf(at);  // in the scene's buffer
     var colour = px(w.slots.x, vec2<i32>(gid.xy));
     var how = vec3<f32>(0.0, 0.0, 0.0);  // PS2_FG_DEBUG: green its own motion, blue a motion that landed here, red taken from the picture before
     let own = mot(b);
@@ -332,7 +344,7 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         if (found) {
             if (best.x != 0.0 || best.y != 0.0) {
-                colour = smooth_like(at + w.time.y * best * scale, best);
+                colour = smooth_like(at + w.time.y * pm(best) * scale, best);
             } else {
                 how = vec3<f32>(0.0, 0.0, 0.0);
             }
@@ -362,7 +374,7 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
             let there = b - w.time.x * far.xy * scale;
             // (inside an effect's mark the new picture's colour stays: the picture before may not have the effect, a glow, there)
             if (!bar_at(there, mot(there)) && (own.a < 4.5 || own.a > 5.5) && !blocked) {
-                colour = smooth_px(w.slots.y, at - w.time.x * far.xy * scale);
+                colour = smooth_px(w.slots.y, at - w.time.x * pm(far.xy) * scale);
             }
         }
     }
@@ -404,6 +416,8 @@ struct Globals {
     std::vector<fg::Run> runs;
     // the picture at hand
     std::uint64_t shown = 0, shown_before = 0;  // the scene this picture shows, and the one the picture before showed
+    std::int32_t rows = 1;  // the picture's rows for each of the scene's buffer (2: a display of half the lines)
+    bool steady = false;  // fg::Boundary::steady: a picture of half the lines can be moved like a whole one
     std::int32_t dx = 0, dy = 0;
     std::uint32_t out_width = 0, out_height = 0;  // of the made picture
     // the pictures still to show, and their clock
@@ -600,11 +614,13 @@ bool pending() { return g.raster_pending || g.warp_pending; }
 // the next submit, while its depth buffer still holds it.
 void boundary(const fg::Boundary &b, const DisplaySource &src) {
     g.shown = b.shown;
+    g.steady = b.steady;
+    g.rows = src.halved ? 2 : 1;
     g.dx = b.dx;
     g.dy = b.dy;
     if (!b.scene) return;
     const fg::Scene &scene = *b.scene;
-    if (g_live || hwcache::g_on || !src.width || !src.height || src.width > 1024 || src.height > 1024 || src.width * src.height > (1u << 19) || !make() || !size(src.width, src.height)) {
+    if (g_live || hwcache::g_on || !src.width || !src.height || src.width > 1024 || src.height > 1024 || src.width * src.height > (1u << 19) || !make() || !size(src.width, src.halved ? (src.height + 1) / 2 : src.height)) {
         g.shown = 0;
         return;
     }
@@ -645,7 +661,7 @@ void warp(const Motion &m, float t, std::uint32_t cur, std::uint32_t prev, std::
         std::uint32_t dims[4], slots[4];
         float time[4];
         std::int32_t offs[4];
-    } params = {{width * g_scale, height * g_scale, g.width, g.height}, {cur, prev, out_base(), g_scale}, {t, 1.0f - t, debug ? 1.0f : 0.0f, 0.0f}, {g.dx, g.dy, g_scale > 1 ? 2 : 1, 0}};
+    } params = {{width * g_scale, height * g_scale, g.width, g.height}, {cur, prev, out_base(), g_scale}, {t, 1.0f - t, debug ? 1.0f : 0.0f, 0.0f}, {g.dx, g.dy, g_scale > 1 ? 2 : 1, g.rows}};
     wgpuQueueWriteBuffer(g_queue, g.warp_params, 0, &params, sizeof params);
     g.out_width = width * g_scale;
     g.out_height = height * g_scale;
@@ -759,7 +775,7 @@ void write_ppm(const std::string &path, const std::uint32_t *rgba, std::uint32_t
 
 // Can a picture be made between the picture before and this one? `m` is the motion picture of the scene this one shows.
 bool can_make_from(const Motion *m, std::uint64_t shown_before, const DisplaySource &src, bool have_previous) {
-    return m && m->moving && m->before && m->before == shown_before && have_previous && !src.halved
+    return m && m->moving && m->before && m->before == shown_before && have_previous && (!src.halved || g.steady)
         && static_cast<std::uint64_t>(src.width) * g_scale * src.height * g_scale <= g_field_words;
 }
 
@@ -1021,7 +1037,7 @@ bool schedule(const DisplaySource &src, const std::uint32_t blit[8], bool have_p
     const bool again = g.shown && g.shown == shown_before;
     if (again) {
         ++g.repeats;
-        if (!g.shots.empty() || src.halved) {
+        if (!g.shots.empty() || (src.halved && !g.steady)) {
             submit();
             return true;
         }
@@ -1065,7 +1081,7 @@ bool schedule(const DisplaySource &src, const std::uint32_t blit[8], bool have_p
     const double step = period / factor;
     if (made)
         for (int k = 1; k < factor; ++k) g.shots.push_back(Shot{g.base + (k - 1) * step, static_cast<float>(k) / static_cast<float>(factor)});
-    else if (have_previous && !src.halved)  // nothing to make: the picture before stays for those times, shown again, so the rate is the asked one
+    else if (have_previous && (!src.halved || g.steady))  // nothing to make: the picture before stays for those times, shown again, so the rate is the asked one
         for (int k = 1; k < factor; ++k) g.shots.push_back(Shot{g.base + (k - 1) * step, -1.0f});
     g.shots.push_back(Shot{g.base + (factor - 1) * step, 0.0f});
     submit();  // the frame's work starts on the chip now; the pictures follow at their times
@@ -1079,7 +1095,7 @@ bool schedule(const DisplaySource &src, const std::uint32_t blit[8], bool have_p
         // no picture before, a picture of half the lines, too large
         static std::uint32_t why[8] = {};
         if (!made) {
-            const int reason = factor <= 1 ? 0 : !m ? 1 : !m->moving ? 2 : !m->before ? 3 : m->before != shown_before ? 4 : !have_previous ? 5 : src.halved ? 6 : 7;
+            const int reason = factor <= 1 ? 0 : !m ? 1 : !m->moving ? 2 : !m->before ? 3 : m->before != shown_before ? 4 : !have_previous ? 5 : src.halved && !g.steady ? 6 : 7;
             ++why[reason];
         }
         if ((pictures + 1) % 300 == 0) {

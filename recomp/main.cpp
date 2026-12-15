@@ -129,7 +129,19 @@ std::vector<std::pair<std::string, std::filesystem::path>> read_programs(const s
 // switches on the picture shape the player chose (16:9: WORD, 4:3: the ELF's instruction); ADDRESS WORD motion_blur_off on the
 // motion blur setting (off: WORD, on: the ELF's instruction); ADDRESS WORD always is translated as WORD only; ADDRESS WORD
 // widescreen_scale keeps the instruction (WORD is the ELF's own mtc1 or lwc1) and scales the float it loads by the picture shape;
-// ADDRESS WORD widescreen_widen is the same but divides by it.
+// ADDRESS WORD widescreen_widen is the same but divides by it. ADDRESS WORD look_at EYE TARGET keeps the instruction and after it lets the
+// free camera move the game's camera whose eye and target are at the addresses in registers EYE and TARGET (names such as s2, or numbers);
+// ADDRESS WORD look_at_end keeps the instruction and after it puts the eye back.
+int register_number(const std::string &name) {
+    static const char *const kNames[32] = {"zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
+                                           "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "k0", "k1", "gp", "sp", "fp", "ra"};
+    for (int i = 0; i < 32; ++i)
+        if (name == kNames[i] || name == std::string("$") + kNames[i]) return i;
+    char *end = nullptr;
+    const long n = std::strtol(name.c_str(), &end, 10);
+    return !name.empty() && end && *end == '\0' && n >= 0 && n < 32 ? static_cast<int>(n) : -1;
+}
+
 std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
     std::ifstream in(ps2::os::path(path));
     if (!in) throw std::runtime_error("cannot read " + path);
@@ -158,6 +170,18 @@ std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
         }
         if (condition == "widescreen_widen") {
             toggles[address] = {word, kToggleWidescreenWiden, 1};
+            continue;
+        }
+        if (condition == "look_at") {
+            std::string eye, target;
+            fields >> eye >> target;
+            const int e = register_number(eye), t = register_number(target);
+            if (e <= 0 || t <= 0) throw std::runtime_error(path + ": a look_at line is not ADDRESS WORD look_at EYE_REGISTER TARGET_REGISTER: " + text);
+            toggles[address] = {word, kToggleLookAt, static_cast<std::uint16_t>(e | t << 8)};
+            continue;
+        }
+        if (condition == "look_at_end") {
+            toggles[address] = {word, kToggleLookAtEnd, 1};
             continue;
         }
         std::istringstream rest(condition);

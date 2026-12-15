@@ -66,6 +66,9 @@ struct Boundary {
     std::uint64_t shown = 0;        // the serial of the scene the picture now shows: this one's, the one before (a game that draws into a
                                     // buffer of its own and copies it to the screen a picture later), or 0 when unknown
     std::int32_t dx = 0, dy = 0;    // where the scene's buffer lies in the picture (picture pixel = buffer pixel + this)
+    bool steady = false;            // the last two scenes were drawn at the same height (XYOFFSET): a game in field mode that draws every
+                                    // field at the same lines (Galerians: Ash with its steady-lines patch), whose half-height pictures can
+                                    // be moved like whole ones; an interlaced game moves every second field half a line and cannot
 };
 
 extern bool g_record;               // the drawing thread records (set by set_target and the dump switch)

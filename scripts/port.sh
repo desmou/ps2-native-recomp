@@ -43,7 +43,11 @@ options:
                      ADDRESS WORD widescreen_scale keeps the instruction (an
                      mtc1 or lwc1, WORD) and scales the float it loads by the
                      picture shape (3/4 in 16:9, less in ultrawide);
-                     widescreen_widen divides by it (a width culled by)
+                     widescreen_widen divides by it (a width culled by);
+                     ADDRESS WORD look_at EYE TARGET keeps the instruction and
+                     lets the right stick move the camera whose eye and target
+                     are at the addresses in those registers, and ADDRESS WORD
+                     look_at_end puts the eye back (the free camera)
   --widescreen       tell the game the TV is 16:9 and show the picture that
                      shape; the exploring runs and the line to play with get it
                      too, and a patch section made for a 16:9 screen turns it on

@@ -253,6 +253,7 @@ void apply_presses() {
 
 std::mutex g_pad_lock;
 PadSample g_pad_in[2];
+PadSample g_pad_taken;  // port 1 as the game was last given it (latch_pads; a replay's own): what the free camera reads (look_at)
 unsigned g_pad_dirty = 0;  // ports whose state the host changed since the last frame
 
 void pad_init() {
@@ -275,6 +276,7 @@ void latch_pads() {
         g_pad_dirty = 0;
     }
     quick::pads_hook(pads, apply);
+    g_pad_taken = pads[0];
     for (int p = 0; p < 2; ++p) {
         if (!(apply & (1u << p))) continue;
         iop::sio2::set_buttons(p, pads[p].buttons);
@@ -642,6 +644,81 @@ std::uint32_t widescreen_widen(std::uint32_t bits) {
     return bits;
 }
 bool ultrawide_possible() { return g_scale_used.load(std::memory_order_relaxed) > 0.0f; }
+
+// The free camera: how far the player has turned the game's camera with the right stick (look_at), kept from frame to frame and from one
+// of the game's cameras to the next. The stick turns it around the point the camera looks at (left and right) and raises or lowers it (up:
+// it looks up); with R3 held, up and down bring it nearer or take it farther. R3 pressed and let go alone puts the game's camera back.
+// It reads port 1 as the game was given it (g_pad_taken), so a recorded run replays the same; the game itself gets the stick as always.
+struct FreeCamera {
+    float turn = 0.0f, tilt = 0.0f, zoom = 1.0f;  // radians around the vertical, radians up or down, the distance's factor
+    std::uint64_t frame = 0;                      // the frame the stick was last read at
+    bool r3 = false, r3_used = false;             // R3 held, and the stick moved while it was
+    std::uint32_t eye = kRamSize;                 // the eye look_at moved and look_at_end puts back (kRamSize: none)
+    float saved[4] = {};
+} g_free_camera;
+
+void free_camera_read() {
+    FreeCamera &f = g_free_camera;
+    if (f.frame == g_frames) return;
+    const std::uint64_t frames = f.frame && g_frames > f.frame ? std::min<std::uint64_t>(g_frames - f.frame, 4) : 1;
+    f.frame = g_frames;
+    const auto tilt_of = [](std::uint8_t v) {
+        const int d = static_cast<int>(v) - 0x80;
+        return std::abs(d) <= 12 ? 0.0f : std::clamp((d - (d > 0 ? 12 : -12)) / 115.0f, -1.0f, 1.0f);
+    };
+    const float x = tilt_of(g_pad_taken.axes[0]), y = tilt_of(g_pad_taken.axes[1]);  // y: up is less than 0
+    const bool r3 = (g_pad_taken.buttons & 4u) != 0;
+    const float n = static_cast<float>(frames);
+    if (r3 && !f.r3) f.r3_used = false;
+    if (!r3 && f.r3 && !f.r3_used) {
+        f.turn = f.tilt = 0.0f;
+        f.zoom = 1.0f;
+    }
+    f.r3 = r3;
+    if (x != 0.0f || y != 0.0f) f.r3_used = f.r3_used || r3;
+    constexpr float kPi = 3.14159265f;
+    f.turn += x * std::fabs(x) * (2.5f * kPi / 180.0f) * n;  // up to 150 degrees a second
+    if (f.turn > kPi) f.turn -= 2.0f * kPi;
+    if (f.turn < -kPi) f.turn += 2.0f * kPi;
+    if (r3) f.zoom = std::clamp(f.zoom * std::exp(y * std::fabs(y) * 0.03f * n), 0.15f, 6.0f);
+    else f.tilt += y * std::fabs(y) * (1.5f * kPi / 180.0f) * n;  // up: the eye goes down, to look up
+}
+
+void look_at(std::uint32_t eye, std::uint32_t target) {
+    free_camera_read();
+    FreeCamera &f = g_free_camera;
+    f.eye = kRamSize;
+    if (f.turn == 0.0f && f.tilt == 0.0f && f.zoom == 1.0f) return;
+    eye &= 0x1FFFFFFFu;
+    target &= 0x1FFFFFFFu;
+    if (eye > kRamSize - 16 || target > kRamSize - 16 || (eye & 3u) || (target & 3u)) return;
+    float e[4], t[4];
+    std::memcpy(e, g_ram + eye, 16);
+    std::memcpy(t, g_ram + target, 16);
+    const double dx = e[0] - t[0], dy = e[1] - t[1], dz = e[2] - t[2];
+    const double across = std::hypot(dx, dz), distance = std::hypot(across, dy);
+    if (!(distance > 1e-3) || !std::isfinite(distance)) return;
+    // The game's own angles, then the player's on them (y is up in Galerians: Ash; a game with y down would only tilt the other way)
+    const double turn = std::atan2(dx, dz) + f.turn;
+    const double own = std::atan2(dy, across);
+    const double limit = std::max(1.45, std::fabs(own));  // about 83 degrees from level, or the game's own if steeper
+    const double tilt = std::clamp(own + f.tilt, -limit, limit);
+    f.tilt = static_cast<float>(tilt - own);  // (what is past the limit is dropped: the stick turns back at once)
+    const double far = distance * f.zoom;
+    std::memcpy(f.saved, e, 16);
+    e[0] = static_cast<float>(t[0] + far * std::cos(tilt) * std::sin(turn));
+    e[1] = static_cast<float>(t[1] + far * std::sin(tilt));
+    e[2] = static_cast<float>(t[2] + far * std::cos(tilt) * std::cos(turn));
+    std::memcpy(g_ram + eye, e, 16);
+    f.eye = eye;
+}
+
+void look_at_end() {
+    FreeCamera &f = g_free_camera;
+    if (f.eye >= kRamSize) return;
+    std::memcpy(g_ram + f.eye, f.saved, 16);
+    f.eye = kRamSize;
+}
 bool picture_widened() {
     const float used = g_scale_used.load(std::memory_order_relaxed);
     return used > 0.0f ? used < 0.999f : widescreen_on();
