@@ -19,6 +19,7 @@ enum class Command {
     key_defaults,  // keys page: put back the default keys (asked once, like Quit)
     aspect,        // the picture shape, 4:3, 16:9 or ultrawide (switched while the game runs)
     motion_blur,   // motion blur on or off (switched while the game runs)
+    free_camera,   // the right stick's free camera on or off
     vsync,         // how pictures wait for the screen: fast, on, off
     counter,       // the frame counter on the screen: off, on, with a graph
     deadzone,      // the controller sticks' dead zone
@@ -39,6 +40,7 @@ struct Values {
     bool widescreen = false;  // the picture shape: 16:9 (or ultrawide), else 4:3
     bool ultrawide = false;   // ... ultrawide: the window's own shape, up to 32:9
     bool motion_blur = true;  // a game's own blur, and fields blended with the one before
+    bool free_camera = true;  // the right stick turns the game's camera (where its build hooks it)
     int vsync = 0;            // 0 fast, 1 on, 2 off
     int counter = 0;          // 0 off, 1 the rates, 2 the rates and a graph
     int deadzone = 0;         // percent

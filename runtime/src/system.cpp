@@ -647,15 +647,26 @@ bool ultrawide_possible() { return g_scale_used.load(std::memory_order_relaxed) 
 
 // The free camera: how far the player has turned the game's camera with the right stick (look_at), kept from frame to frame and from one
 // of the game's cameras to the next. The stick turns it around the point the camera looks at (left and right) and raises or lowers it (up:
-// it looks up); with R3 held, up and down bring it nearer or take it farther. R3 pressed and let go alone puts the game's camera back.
-// It reads port 1 as the game was given it (g_pad_taken), so a recorded run replays the same; the game itself gets the stick as always.
+// it looks up); R3 puts the game's camera back. It reads port 1 as the game was given it (g_pad_taken), so a recorded run replays the same.
+// What a game's camera file tells it (recomp/codegen.hpp, kToggleLookPlay and the rest): it works only while the player has control
+// (look_play), not in the game's own scenes; while it works the game's own use of the stick is hidden from the game (look_hide), and R3
+// too when it puts the camera back (look_key); the yaw the game moves the player by gets the turn (look_yaw), so the stick and the d-pad
+// move the player as the turned camera shows; and with the game's sticks swapped it reads the left stick (look_stick).
+// Off (g_options.free_camera) leaves the game's camera and controls alone and forgets the turn.
 struct FreeCamera {
-    float turn = 0.0f, tilt = 0.0f, zoom = 1.0f;  // radians around the vertical, radians up or down, the distance's factor
+    float turn = 0.0f, tilt = 0.0f;               // radians around the vertical, radians up or down
     std::uint64_t frame = 0;                      // the frame the stick was last read at
-    bool r3 = false, r3_used = false;             // R3 held, and the stick moved while it was
+    bool r3 = false;                              // R3 held at that frame
+    bool r3_ours = false;                         // R3 was pressed while turned: it put the camera back and the game does not see it
+    std::uint64_t r3_until = 0;                   // ... until this frame (a few after R3 is let go: the game reads the pad a little later)
+    bool play = true;                             // the player has control (look_play; true for a game that does not say)
+    bool left = false;                            // the game turns its camera with the left stick (look_stick)
     std::uint32_t eye = kRamSize;                 // the eye look_at moved and look_at_end puts back (kRamSize: none)
     float saved[4] = {};
 } g_free_camera;
+
+bool free_camera_works() { return g_options.free_camera.load(std::memory_order_relaxed) && g_free_camera.play; }
+bool free_camera_turned() { return g_free_camera.turn != 0.0f || g_free_camera.tilt != 0.0f; }
 
 void free_camera_read() {
     FreeCamera &f = g_free_camera;
@@ -666,29 +677,38 @@ void free_camera_read() {
         const int d = static_cast<int>(v) - 0x80;
         return std::abs(d) <= 12 ? 0.0f : std::clamp((d - (d > 0 ? 12 : -12)) / 115.0f, -1.0f, 1.0f);
     };
-    const float x = tilt_of(g_pad_taken.axes[0]), y = tilt_of(g_pad_taken.axes[1]);  // y: up is less than 0
+    const int stick = f.left ? 2 : 0;  // axes 0 and 1: the right stick; 2 and 3: the left
+    const float x = tilt_of(g_pad_taken.axes[stick]), y = tilt_of(g_pad_taken.axes[stick + 1]);  // y: up is less than 0
     const bool r3 = (g_pad_taken.buttons & 4u) != 0;
-    const float n = static_cast<float>(frames);
-    if (r3 && !f.r3) f.r3_used = false;
-    if (!r3 && f.r3 && !f.r3_used) {
+    if (r3 && !f.r3 && free_camera_turned()) {  // R3 pressed while turned: the game's camera back, and the press is ours
         f.turn = f.tilt = 0.0f;
-        f.zoom = 1.0f;
+        f.r3_ours = true;
+    }
+    if (!r3 && f.r3 && f.r3_ours) {
+        f.r3_ours = false;
+        f.r3_until = g_frames + 4;
     }
     f.r3 = r3;
-    if (x != 0.0f || y != 0.0f) f.r3_used = f.r3_used || r3;
+    if (f.r3_ours) return;  // (the stick waits until R3 is let go)
+    const float n = static_cast<float>(frames);
     constexpr float kPi = 3.14159265f;
     f.turn += x * std::fabs(x) * (2.5f * kPi / 180.0f) * n;  // up to 150 degrees a second
     if (f.turn > kPi) f.turn -= 2.0f * kPi;
     if (f.turn < -kPi) f.turn += 2.0f * kPi;
-    if (r3) f.zoom = std::clamp(f.zoom * std::exp(y * std::fabs(y) * 0.03f * n), 0.15f, 6.0f);
-    else f.tilt += y * std::fabs(y) * (1.5f * kPi / 180.0f) * n;  // up: the eye goes down, to look up
+    f.tilt += y * std::fabs(y) * (1.5f * kPi / 180.0f) * n;  // up: the eye goes down, to look up
 }
 
-void look_at(std::uint32_t eye, std::uint32_t target) {
-    free_camera_read();
+void look_at(std::uint32_t eye, std::uint32_t target, std::uint32_t below) {
     FreeCamera &f = g_free_camera;
     f.eye = kRamSize;
-    if (f.turn == 0.0f && f.tilt == 0.0f && f.zoom == 1.0f) return;
+    if (!g_options.free_camera.load(std::memory_order_relaxed)) {  // off: the game's camera, and on again from it
+        f.turn = f.tilt = 0.0f;
+        f.r3_ours = false;
+        return;
+    }
+    if (!f.play) return;  // the game's own scene: its camera, and the turn again after it
+    free_camera_read();
+    if (!free_camera_turned()) return;
     eye &= 0x1FFFFFFFu;
     target &= 0x1FFFFFFFu;
     if (eye > kRamSize - 16 || target > kRamSize - 16 || (eye & 3u) || (target & 3u)) return;
@@ -702,13 +722,14 @@ void look_at(std::uint32_t eye, std::uint32_t target) {
     const double turn = std::atan2(dx, dz) + f.turn;
     const double own = std::atan2(dy, across);
     const double limit = std::max(1.45, std::fabs(own));  // about 83 degrees from level, or the game's own if steeper
-    const double tilt = std::clamp(own + f.tilt, -limit, limit);
+    // Not below the floor: the eye stays no lower than `below` under the target (or the game's own, if lower)
+    const double floor = below && distance > below ? std::min(own, std::asin(-static_cast<double>(below) / distance)) : -limit;
+    const double tilt = std::clamp(own + f.tilt, std::max(-limit, floor), limit);
     f.tilt = static_cast<float>(tilt - own);  // (what is past the limit is dropped: the stick turns back at once)
-    const double far = distance * f.zoom;
     std::memcpy(f.saved, e, 16);
-    e[0] = static_cast<float>(t[0] + far * std::cos(tilt) * std::sin(turn));
-    e[1] = static_cast<float>(t[1] + far * std::sin(tilt));
-    e[2] = static_cast<float>(t[2] + far * std::cos(tilt) * std::cos(turn));
+    e[0] = static_cast<float>(t[0] + distance * std::cos(tilt) * std::sin(turn));
+    e[1] = static_cast<float>(t[1] + distance * std::sin(tilt));
+    e[2] = static_cast<float>(t[2] + distance * std::cos(tilt) * std::cos(turn));
     std::memcpy(g_ram + eye, e, 16);
     f.eye = eye;
 }
@@ -719,6 +740,26 @@ void look_at_end() {
     std::memcpy(g_ram + f.eye, f.saved, 16);
     f.eye = kRamSize;
 }
+
+void look_play(bool play) { g_free_camera.play = play; }
+bool look_hide() { return free_camera_works(); }
+bool look_key() {
+    const FreeCamera &f = g_free_camera;
+    return free_camera_works() && (free_camera_turned() || f.r3_ours || g_frames <= f.r3_until);
+}
+std::uint32_t look_yaw(std::uint32_t bits) {
+    if (!free_camera_works() || g_free_camera.turn == 0.0f) return bits;
+    float yaw;
+    std::memcpy(&yaw, &bits, 4);
+    if (!std::isfinite(yaw)) return bits;
+    constexpr float kPi = 3.14159265f;
+    yaw += g_free_camera.turn;  // the camera turned by `turn` around the vertical looks that much farther round
+    if (yaw > kPi) yaw -= 2.0f * kPi;
+    if (yaw < -kPi) yaw += 2.0f * kPi;
+    std::memcpy(&bits, &yaw, 4);
+    return bits;
+}
+void look_stick(bool left) { g_free_camera.left = left; }
 bool picture_widened() {
     const float used = g_scale_used.load(std::memory_order_relaxed);
     return used > 0.0f ? used < 0.999f : widescreen_on();

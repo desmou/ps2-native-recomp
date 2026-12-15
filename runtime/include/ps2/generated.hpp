@@ -25,9 +25,18 @@ std::uint32_t widescreen_scale(std::uint32_t bits);
 std::uint32_t widescreen_widen(std::uint32_t bits);
 // The free camera on a look-at camera of the game's (recomp/codegen.hpp, kToggleLookAt): `eye` and `target` are the addresses of its eye
 // and of the point it looks at, four floats each. While the player has turned it with the right stick, the eye is moved around the target
-// until look_at_end() puts it back.
-void look_at(std::uint32_t eye, std::uint32_t target);
+// until look_at_end() puts it back; `below` (not 0) keeps the eye no lower than that far below the target, above the floor.
+void look_at(std::uint32_t eye, std::uint32_t target, std::uint32_t below);
 void look_at_end();
+// What the game tells the free camera (kToggleLookPlay and the rest): whether the player is in control this frame (look_play: it works
+// only then); whether the game's own use of the camera stick is hidden now (look_hide: while the free camera works) and R3 (look_key: from
+// a press while it is turned, which puts it back, until a little after R3 is let go); the yaw the game moves the player by, as bits, with the free camera's turn added (look_yaw); and
+// whether the game turns its camera with the left stick (look_stick: the free camera then reads that one).
+void look_play(bool play);
+bool look_hide();
+bool look_key();
+std::uint32_t look_yaw(std::uint32_t bits);
+void look_stick(bool left);
 
 #ifdef __OPTIMIZE__
 inline constexpr std::uint32_t kMaxDepth = 192;

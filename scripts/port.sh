@@ -44,10 +44,18 @@ options:
                      mtc1 or lwc1, WORD) and scales the float it loads by the
                      picture shape (3/4 in 16:9, less in ultrawide);
                      widescreen_widen divides by it (a width culled by);
-                     ADDRESS WORD look_at EYE TARGET keeps the instruction and
-                     lets the right stick move the camera whose eye and target
-                     are at the addresses in those registers, and ADDRESS WORD
-                     look_at_end puts the eye back (the free camera)
+                     ADDRESS WORD look_at EYE TARGET [BELOW] keeps the instruction
+                     and lets the right stick move the camera whose eye and
+                     target are at the addresses in those registers (the eye no
+                     lower than BELOW under the target), and ADDRESS WORD
+                     look_at_end puts the eye back (the free camera); look_play
+                     REG MODE... (the free camera works in those game modes
+                     only), look_hide REG (0 while it works: the game's own use
+                     of the stick), look_key REG MASK (R3's bit of the game's
+                     held buttons, cleared while R3 is the free camera's),
+                     look_yaw FREG (the game's move yaw, turned with it) and
+                     look_stick REG (not 0: the game looks with the left stick)
+                     tell it about the game
   --widescreen       tell the game the TV is 16:9 and show the picture that
                      shape; the exploring runs and the line to play with get it
                      too, and a patch section made for a 16:9 screen turns it on

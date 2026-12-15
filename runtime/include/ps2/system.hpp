@@ -57,6 +57,10 @@ struct Options {
     // Motion blur: off leaves out a game's own blur where a patch switches it (generated.hpp, motion_blur_off) and shows each
     // half-height field as it is, not blended with the one before (video.hpp). The quick menu can switch it while the game runs.
     std::atomic<bool> motion_blur{true};
+    // Free camera: on lets the right stick turn a game's camera where a patch hooks its look-at (generated.hpp, look_at, and the look
+    // lines that keep the game's own use of the stick out and turn its moves with the camera); off keeps the game's own camera and
+    // controls. The quick menu can switch it while the game runs.
+    std::atomic<bool> free_camera{true};
     std::atomic<int> fps_counter{0};      // on the screen: 0 nothing, 1 the frame rates, 2 the rates and a graph of frame times (video.hpp)
     std::atomic<int> vsync{0};            // 0 fast, 1 on, 2 off (video.hpp, set_vsync)
     // HDR output (gpu.cpp, read at every picture): on uses the screen's HDR mode when Windows has it on for the window's screen (Direct3D 12).
