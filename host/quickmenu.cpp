@@ -160,7 +160,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
     case Command::aspect:
         return std::string("Picture shape:  < ") + (!v.widescreen ? "4:3 (the console's)" : v.ultrawide ? "ultrawide (fills the window)" : "16:9 (widescreen)") + " >";
     case Command::motion_blur: return std::string("Motion blur:  < ") + (v.motion_blur ? "on (the game's)" : "off (sharp motion)") + " >";
-    case Command::free_camera: return std::string("Free camera:  < ") + (v.free_camera ? "on (right stick)" : "off (the game's camera)") + " >";
+    case Command::free_camera: return std::string("Free camera (experimental):  < ") + (v.free_camera ? "on (right stick)" : "off (the game's)") + " >";
     case Command::vsync: {
         static const char *const kNames[] = {"fast (no tearing, no wait)", "on (waits for the screen)", "off (tearing allowed)"};
         return std::string("VSync:  < ") + kNames[v.vsync >= 0 && v.vsync <= 2 ? v.vsync : 0] + " >";
