@@ -1,4 +1,4 @@
-// Added for the Mega Man X8 native build; this file is under the GNU General Public License v3.0 (LICENSE at the project's root).
+// Added for the Mega Man X8 native build; under the MIT License, as the rest of this project (LICENSE).
 #pragma once
 
 // Pictures between the game's pictures (PS2_FPS, the 'fps' line of keys.ini, the quick menu's frame rate).

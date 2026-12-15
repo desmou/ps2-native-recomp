@@ -1,4 +1,4 @@
-// Added for the Mega Man X8 native build; this file is under the GNU General Public License v3.0 (LICENSE at the project's root).
+// Added for the Mega Man X8 native build; under the MIT License, as the rest of this project (LICENSE).
 // Pictures between the game's pictures, the graphics chip's side (../framegen.hpp tells the whole way). Part of gpu.cpp, which includes
 // this file inside namespace ps2::gs::gpu { namespace { ... } } just before present().
 //

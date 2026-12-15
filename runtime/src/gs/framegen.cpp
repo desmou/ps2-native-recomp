@@ -1,4 +1,4 @@
-// Added for the Mega Man X8 native build; this file is under the GNU General Public License v3.0 (LICENSE at the project's root).
+// Added for the Mega Man X8 native build; under the MIT License, as the rest of this project (LICENSE).
 // Pictures between the game's pictures: the recording of a picture's shapes and their matching with the picture before (framegen.hpp).
 
 #include "framegen.hpp"
