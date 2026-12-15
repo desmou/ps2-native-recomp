@@ -53,7 +53,11 @@ options:
                      16:9), ADDRESS WORD motion_blur_off (WORD while the
                      player has motion blur off) or ADDRESS WORD COND_ADDRESS
                      VALUE (a game variable); the translation holds both
-                     versions. ADDRESS WORD always translates WORD only
+                     versions. ADDRESS WORD always translates WORD only;
+                     ADDRESS WORD widescreen_scale keeps the instruction (an
+                     mtc1 or lwc1, WORD) and scales the float it loads by the
+                     picture shape (3/4 in 16:9, less in ultrawide);
+                     widescreen_widen divides by it (a width culled by)
   --widescreen       tell the game the TV is 16:9 and show the picture that
                      shape; the exploring runs and the line to play with get it
                      too, and a patch section made for a 16:9 screen turns it on

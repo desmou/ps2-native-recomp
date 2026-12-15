@@ -39,6 +39,7 @@
 #endif
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -613,10 +614,55 @@ double field_rate() {
     return disc::movie_exact_30() && film_playing() ? 60.0 : 60000.0 / 1001.0;
 }
 void set_flat_picture(bool on) { g_flat_picture.store(on, std::memory_order_relaxed); }
-bool picture_wide() {
-    return widescreen_on() && !g_film_playing.load(std::memory_order_relaxed) && !g_flat_picture.load(std::memory_order_relaxed);
+// The narrowing the game's 3D was last set up with (widescreen_scale gave it out), 0 while the game has not asked for one.
+std::atomic<float> g_scale_used{0.0f};
+constexpr float kWidest = 32.0f / 9.0f;  // ultrawide fills the screen up to this shape
+// 4:3 over the picture shape wanted now: 1 in 4:3, 3/4 in 16:9 (exactly), in ultrawide the screen's own shape from 4:3 to 32:9
+float narrowing_wanted() {
+    if (!widescreen_on()) return 1.0f;
+    if (!g_options.ultrawide.load(std::memory_order_relaxed)) return 0.75f;
+    const float shape = g_options.screen_aspect.load(std::memory_order_relaxed);
+    if (!(shape > 0.0f) || !std::isfinite(shape)) return 0.75f;
+    const float k = static_cast<float>(4.0 / (3.0 * std::clamp(static_cast<double>(shape), 4.0 / 3.0, static_cast<double>(kWidest))));
+    return std::fabs(k - 0.75f) < 1e-4f ? 0.75f : k;  // a 16:9 screen gets 16:9's own value
 }
-float picture_aspect() { return picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f; }
+std::uint32_t widescreen_scale(std::uint32_t bits) {
+    const float k = narrowing_wanted();
+    if (g_scale_used.exchange(k, std::memory_order_relaxed) != k && k < 1.0f && k != 0.75f)
+        std::fprintf(stderr, "[video] picture shape %.3f:1 (ultrawide)\n", 4.0 / (3.0 * k));
+    float value;
+    std::memcpy(&value, &bits, 4);
+    value *= k;
+    std::memcpy(&bits, &value, 4);
+    return bits;
+}
+std::uint32_t widescreen_widen(std::uint32_t bits) {
+    const float used = g_scale_used.load(std::memory_order_relaxed);
+    const float k = used > 0.0f ? used : narrowing_wanted();
+    if (k == 1.0f) return bits;
+    float value;
+    std::memcpy(&value, &bits, 4);
+    value /= k;
+    std::memcpy(&bits, &value, 4);
+    return bits;
+}
+bool ultrawide_possible() { return g_scale_used.load(std::memory_order_relaxed) > 0.0f; }
+bool picture_widened() {
+    const float used = g_scale_used.load(std::memory_order_relaxed);
+    return used > 0.0f ? used < 0.999f : widescreen_on();
+}
+float picture_narrowing() {
+    const float used = g_scale_used.load(std::memory_order_relaxed);
+    return used > 0.0f ? std::min(used, 1.0f) : widescreen_on() ? 0.75f : 1.0f;
+}
+bool picture_wide() {
+    return picture_widened() && !g_film_playing.load(std::memory_order_relaxed) && !g_flat_picture.load(std::memory_order_relaxed);
+}
+float picture_aspect() {
+    if (!picture_wide()) return 4.0f / 3.0f;
+    const float k = picture_narrowing();
+    return k == 0.75f ? 16.0f / 9.0f : (4.0f / 3.0f) / k;
+}
 void count_picture_shown() {
     g_pictures_shown.fetch_add(1, std::memory_order_relaxed);
     g_shown_times.add();

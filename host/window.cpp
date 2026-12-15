@@ -966,6 +966,7 @@ void menu_paint(bool show_again = true) {
         v.half_height = ps2::half_height_picture();
         v.fps = g_fps;
         v.widescreen = ps2::g_options.widescreen;
+        v.ultrawide = ps2::g_options.widescreen && ps2::g_options.ultrawide;
         v.motion_blur = ps2::g_options.motion_blur;
         v.vsync = ps2::g_options.vsync;
         v.counter = ps2::g_options.fps_counter;
@@ -1183,19 +1184,27 @@ void menu_command(quickmenu::Command c, int step) {
         break;
     }
     case Command::aspect: {
-        const bool wide = !ps2::g_options.widescreen;
+        // 4:3, 16:9, and ultrawide for a game whose widescreen patch scales by the shape (ps2/video.hpp, ultrawide_possible)
+        const int shapes = ps2::ultrawide_possible() ? 3 : 2;
+        const int now = !ps2::g_options.widescreen ? 0 : ps2::g_options.ultrawide ? 2 : 1;
+        const int shape = (std::min(now, shapes - 1) + step + shapes) % shapes;
+        const bool wide = shape > 0;
+        ps2::g_options.ultrawide = shape == 2;
         ps2::g_options.widescreen = wide;
-        g_keys.widescreen = wide ? 1 : 0;
-        rewrite_keys_file([wide](const std::string &t) { return keymap::with_widescreen(t, wide); }, "picture shape");
+        g_keys.widescreen = shape;
+        rewrite_keys_file([shape](const std::string &t) { return keymap::with_widescreen(t, shape); }, "picture shape");
         g_tex_w = g_tex_h = 0;  // (the SDL renderer sets its picture shape again)
-        // a plain window takes the new shape around the same height; full screen and a maximized window stay as they are
-        if (!(SDL_GetWindowFlags(g_window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
+        // a plain window takes the new shape around the same height (ultrawide takes the window's); full screen and a maximized window
+        // stay as they are
+        if (shape < 2 && !(SDL_GetWindowFlags(g_window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
             int w = 0, h = 0;
             SDL_GetWindowSize(g_window, &w, &h);
             if (h > 0) SDL_SetWindowSize(g_window, h * (wide ? 16 : 4) / (wide ? 9 : 3), h);
         }
-        set_notice(wide ? "Picture shape 16:9 (widescreen)" : "Picture shape 4:3");
-        std::fprintf(stderr, "[menu] picture shape %s\n", wide ? "16:9" : "4:3");
+        // a game that scales its projection takes a new shape when it next sets up its camera (a cut, another room)
+        const std::string when = ps2::ultrawide_possible() ? " (from the next change of camera)" : "";
+        set_notice((shape == 2 ? "Picture shape ultrawide (fills the window)" : wide ? "Picture shape 16:9 (widescreen)" : "Picture shape 4:3") + when);
+        std::fprintf(stderr, "[menu] picture shape %s\n", shape == 2 ? "ultrawide" : wide ? "16:9" : "4:3");
         break;
     }
     case Command::motion_blur: {
@@ -1564,7 +1573,7 @@ void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
     if (w != g_tex_w || h != g_tex_h) {
         if (g_texture) SDL_DestroyTexture(g_texture);
         g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (ps2::g_options.widescreen ? 9 : 3) / (ps2::g_options.widescreen ? 16 : 4));
+        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(std::lround(static_cast<float>(w) / ps2::picture_aspect())));
         g_tex_w = w;
         g_tex_h = h;
     }
@@ -2124,8 +2133,10 @@ bool open_window(bool fullscreen) {
     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
     g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
     // the picture shape: --widescreen, else the 'widescreen' line of keys.ini (the quick menu switches it while the game runs)
-    if (!ps2::g_options.widescreen && g_keys.widescreen == 1) ps2::g_options.widescreen = true;
-    if (ps2::g_options.widescreen) std::fprintf(stderr, "[video] picture shape 16:9\n");
+    if (!ps2::g_options.widescreen && g_keys.widescreen >= 1) ps2::g_options.widescreen = true;
+    if (g_keys.widescreen == 2) ps2::g_options.ultrawide = true;
+    if (ps2::g_options.ultrawide) ps2::g_options.widescreen = true;
+    if (ps2::g_options.widescreen) std::fprintf(stderr, "[video] picture shape %s\n", ps2::g_options.ultrawide ? "ultrawide (the window's, up to 32:9)" : "16:9");
     // motion blur: --no-motion-blur, else the 'motion_blur' line of keys.ini (the quick menu switches it while the game runs)
     if (ps2::g_options.motion_blur && g_keys.motion_blur == 0) ps2::g_options.motion_blur = false;
     if (!ps2::g_options.motion_blur) std::fprintf(stderr, "[video] motion blur off\n");

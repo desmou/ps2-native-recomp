@@ -27,7 +27,16 @@ bool film_playing();
 // set_flat_picture is fed by the drawing side once a frame.
 void set_flat_picture(bool on);
 bool picture_wide();
-float picture_aspect();  // 16/9 or 4/3
+// 16/9 or 4/3; for a game that scales its projection by the shape (generated.hpp, widescreen_scale), the shape its 3D was last set up
+// for, so that the 3D is never shown stretched: a new shape (another window size, the quick menu) is shown from the game's next
+// camera set-up on.
+float picture_aspect();
+// While the picture is wider than 4:3 (film and 2D screens aside): how much narrower the 2D is drawn so that it keeps its shape, 4:3
+// over the shape (3/4 in 16:9); and whether the game's 3D is set up wider now. 1 and false in 4:3.
+float picture_narrowing();
+bool picture_widened();
+// The game scales its projection by the shape (it has given out widescreen_scale): it can fill an ultrawide screen.
+bool ultrawide_possible();
 // Motion blur off (g_options.motion_blur): a game that draws half-height fields (interlaced) has each shown as it is, not blended with
 // the one before; that blend hides a game's half-line shake between fields, and blurs whatever moves.
 bool motion_blur_off();

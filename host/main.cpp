@@ -123,7 +123,8 @@ int usage() {
                  "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
                  "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
                  "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
-                 "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--no-motion-blur] [--patches file]\n"
+                 "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--ultrawide] [--screen-aspect w:h]\n"
+                 "              [--no-motion-blur] [--patches file]\n"
                  "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
     return 2;
 }
@@ -871,6 +872,14 @@ int main(int argc, char **argv) {
         else if (a == "--misses" && i + 1 < argc) ps2::g_options.misses_path = argv[++i];
         else if (a == "--trace-syscalls") ps2::g_options.trace_syscalls = true;
         else if (a == "--widescreen") ps2::g_options.widescreen = true;
+        else if (a == "--ultrawide") ps2::g_options.widescreen = true, ps2::g_options.ultrawide = true;
+        else if (a == "--screen-aspect" && i + 1 < argc) {
+            // the screen's shape for ultrawide where no window gives it (a headless run): W:H or a number, 21:9 for instance
+            const std::string shape = argv[++i];
+            const std::size_t colon = shape.find(':');
+            const double ratio = colon == std::string::npos ? std::atof(shape.c_str()) : std::atof(shape.substr(0, colon).c_str()) / std::max(1e-9, std::atof(shape.substr(colon + 1).c_str()));
+            if (ratio > 0.5 && ratio < 10.0) ps2::g_options.screen_aspect = static_cast<float>(ratio);
+        }
         else if (a == "--no-motion-blur") ps2::g_options.motion_blur = false;
         else if (a == "--language" && i + 1 < argc) {
             // the language the console is set to, which multi-language discs (Urban Reign PAL: en fr de es it) show their text in

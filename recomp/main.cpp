@@ -127,7 +127,9 @@ std::vector<std::pair<std::string, std::filesystem::path>> read_programs(const s
 
 // One switched instruction per line: ADDRESS WORD COND_ADDRESS VALUE, all hex; '#' starts a comment. ADDRESS WORD widescreen
 // switches on the picture shape the player chose (16:9: WORD, 4:3: the ELF's instruction); ADDRESS WORD motion_blur_off on the
-// motion blur setting (off: WORD, on: the ELF's instruction); ADDRESS WORD always is translated as WORD only.
+// motion blur setting (off: WORD, on: the ELF's instruction); ADDRESS WORD always is translated as WORD only; ADDRESS WORD
+// widescreen_scale keeps the instruction (WORD is the ELF's own mtc1 or lwc1) and scales the float it loads by the picture shape;
+// ADDRESS WORD widescreen_widen is the same but divides by it.
 std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
     std::ifstream in(ps2::os::path(path));
     if (!in) throw std::runtime_error("cannot read " + path);
@@ -148,6 +150,14 @@ std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
         }
         if (condition == "always") {
             toggles[address] = {word, kToggleAlways, 1};
+            continue;
+        }
+        if (condition == "widescreen_scale") {
+            toggles[address] = {word, kToggleWidescreenScale, 1};
+            continue;
+        }
+        if (condition == "widescreen_widen") {
+            toggles[address] = {word, kToggleWidescreenWiden, 1};
             continue;
         }
         std::istringstream rest(condition);
