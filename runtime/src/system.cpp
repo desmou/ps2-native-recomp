@@ -600,6 +600,7 @@ void set_video_fps(std::uint32_t fps) { gs::fg::set_target(static_cast<int>(std:
 std::uint32_t video_fps() { return static_cast<std::uint32_t>(gs::fg::target()); }
 std::uint32_t video_scale() { return g_video_scale.load(std::memory_order_relaxed); }
 bool widescreen_on() { return g_options.widescreen.load(std::memory_order_relaxed); }
+bool motion_blur_off() { return !g_options.motion_blur.load(std::memory_order_relaxed); }
 void set_film_playing(bool on) { g_film_playing.store(on, std::memory_order_relaxed); }
 bool film_playing() { return g_film_playing.load(std::memory_order_relaxed); }
 double field_rate() {

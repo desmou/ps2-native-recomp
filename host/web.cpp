@@ -379,6 +379,7 @@ int main(int argc, char **argv) {
         if (a == "--arg" && i + 1 < argc) launch.args.push_back(argv[++i]);
         else if (a == "--frames" && i + 1 < argc) ps2::g_options.max_frames = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--widescreen") ps2::g_options.widescreen = true;
+        else if (a == "--no-motion-blur") ps2::g_options.motion_blur = false;
         else if (a == "--press" && i + 1 < argc) {
             ps2::Press press;
             if (ps2::parse_press(argv[++i], press)) ps2::g_options.presses.push_back(press);

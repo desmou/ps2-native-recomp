@@ -36,8 +36,10 @@ options:
                      always apply
   --toggles FILE     instructions switched while the game runs, one per line:
                      ADDRESS WORD widescreen (WORD while the picture shape is
-                     16:9) or ADDRESS WORD COND_ADDRESS VALUE (a game variable);
-                     the translation holds both versions
+                     16:9), ADDRESS WORD motion_blur_off (WORD while the
+                     player has motion blur off) or ADDRESS WORD COND_ADDRESS
+                     VALUE (a game variable); the translation holds both
+                     versions. ADDRESS WORD always translates WORD only
   --widescreen       tell the game the TV is 16:9 and show the picture that
                      shape; the exploring runs and the line to play with get it
                      too, and a patch section made for a 16:9 screen turns it on

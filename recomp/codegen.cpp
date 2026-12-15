@@ -309,7 +309,12 @@ private:
     void toggled(const Insn &i, const Toggle &t) {
         const Insn alt = decode(t.word, i.pc);
         if (flow(alt.op) != Flow::None || alt.op == Invalid) throw std::runtime_error(std::format("toggle at {:08X}: the other version is not a plain instruction", i.pc));
+        if (t.cond_addr == kToggleAlways) {
+            simple(alt);
+            return;
+        }
         if (t.cond_addr == kToggleWidescreen) line("if (widescreen_on()) {");
+        else if (t.cond_addr == kToggleMotionBlurOff) line("if (motion_blur_off()) {");
         else line(std::format("if (ld16({}) == {}u) {{", hex(t.cond_addr), t.value));
         simple(alt);
         line("} else {");
