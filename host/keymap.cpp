@@ -198,6 +198,7 @@ std::string with_hdr_peak(const std::string &file_text, int nits) {
     return with_line(file_text, "hdrpeak", "hdr_peak = " + (nits > 0 ? std::to_string(nits) : std::string("off")));
 }
 std::string with_widescreen(const std::string &file_text, bool on) { return with_line(file_text, "widescreen", std::string("widescreen = ") + (on ? "on" : "off")); }
+std::string with_motion_blur(const std::string &file_text, bool on) { return with_line(file_text, "motionblur", std::string("motion_blur = ") + (on ? "on" : "off")); }
 std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
 
 bool is_reserved(int input) {
@@ -328,6 +329,13 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             if (v == "on" || v == "1" || v == "yes" || v == "169") config.widescreen = 1;
             else if (v == "off" || v == "0" || v == "no" || v == "43") config.widescreen = 0;
             else bad("widescreen is on or off, ignored");
+            continue;
+        }
+        if (name == "motionblur") {
+            const std::string v = squash(value);
+            if (v == "on" || v == "1" || v == "yes") config.motion_blur = 1;
+            else if (v == "off" || v == "0" || v == "no") config.motion_blur = 0;
+            else bad("motion_blur is on or off, ignored");
             continue;
         }
         if (name == "stickdeadzone") {
@@ -501,6 +509,11 @@ std::string default_file_text() {
         "# draws over its 3D keeps its own shape in the middle; screens with no 3D and films stay 4:3), off is the console's 4:3. The\n"
         "# quick menu (F1) switches it while you play and writes it here. --widescreen wins over off.\n"
         "# widescreen = off\n"
+        "\n# Motion blur: on (the default) keeps a game's own blur, and blends each half-height picture (a game that draws for an\n"
+        "# interlaced TV) with the one before; off leaves out the blur where the game's build has a patch for it, and shows each picture\n"
+        "# as it is, so whatever moves stays sharp. The quick menu (F1) switches it while you play and writes it here. --no-motion-blur\n"
+        "# wins over on.\n"
+        "# motion_blur = on\n"
         "\n# How pictures wait for the screen. fast: the newest picture at each refresh, with no tearing and no waiting (the default).\n"
         "# on: every picture waits for a refresh (the steadiest motion, a little more delay). off: each picture at once (the least\n"
         "# delay, and a tear line can show). The quick menu (F1) switches it while you play and writes it here.\n"

@@ -28,6 +28,12 @@ bool film_playing();
 void set_flat_picture(bool on);
 bool picture_wide();
 float picture_aspect();  // 16/9 or 4/3
+// Motion blur off (g_options.motion_blur): a game that draws half-height fields (interlaced) has each shown as it is, not blended with
+// the one before; that blend hides a game's half-line shake between fields, and blurs whatever moves.
+bool motion_blur_off();
+// The game shows half-height pictures (field mode, SMODE2): one picture for each half of an interlaced TV picture, 224 lines
+// (NTSC) where the TV shows 448. Each step of the inner resolution then adds half as many lines (the quick menu says so).
+bool half_height_picture();
 // The pictures given to the screen since the start: the game's own and the ones made between them (the window's title shows their rate).
 void count_picture_shown();
 std::uint64_t pictures_shown();

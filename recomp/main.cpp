@@ -126,7 +126,8 @@ std::vector<std::pair<std::string, std::filesystem::path>> read_programs(const s
 }
 
 // One switched instruction per line: ADDRESS WORD COND_ADDRESS VALUE, all hex; '#' starts a comment. ADDRESS WORD widescreen
-// switches on the picture shape the player chose (16:9: WORD, 4:3: the ELF's instruction).
+// switches on the picture shape the player chose (16:9: WORD, 4:3: the ELF's instruction); ADDRESS WORD motion_blur_off on the
+// motion blur setting (off: WORD, on: the ELF's instruction); ADDRESS WORD always is translated as WORD only.
 std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
     std::ifstream in(ps2::os::path(path));
     if (!in) throw std::runtime_error("cannot read " + path);
@@ -139,6 +140,14 @@ std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
         if (!(fields >> std::hex >> address >> word >> condition)) continue;
         if (condition == "widescreen") {
             toggles[address] = {word, kToggleWidescreen, 1};
+            continue;
+        }
+        if (condition == "motion_blur_off") {
+            toggles[address] = {word, kToggleMotionBlurOff, 1};
+            continue;
+        }
+        if (condition == "always") {
+            toggles[address] = {word, kToggleAlways, 1};
             continue;
         }
         std::istringstream rest(condition);

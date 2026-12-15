@@ -963,8 +963,10 @@ void menu_paint(bool show_again = true) {
         v.scale_now = g_scale_now;
         v.scale_next = g_scale_next;
         v.scale_locked = false;
+        v.half_height = ps2::half_height_picture();
         v.fps = g_fps;
         v.widescreen = ps2::g_options.widescreen;
+        v.motion_blur = ps2::g_options.motion_blur;
         v.vsync = ps2::g_options.vsync;
         v.counter = ps2::g_options.fps_counter;
         v.deadzone = g_keys.stick_deadzone;
@@ -1194,6 +1196,15 @@ void menu_command(quickmenu::Command c, int step) {
         }
         set_notice(wide ? "Picture shape 16:9 (widescreen)" : "Picture shape 4:3");
         std::fprintf(stderr, "[menu] picture shape %s\n", wide ? "16:9" : "4:3");
+        break;
+    }
+    case Command::motion_blur: {
+        const bool on = !ps2::g_options.motion_blur;
+        ps2::g_options.motion_blur = on;
+        g_keys.motion_blur = on ? 1 : 0;
+        rewrite_keys_file([on](const std::string &t) { return keymap::with_motion_blur(t, on); }, "motion blur");
+        set_notice(on ? "Motion blur on" : "Motion blur off");
+        std::fprintf(stderr, "[menu] motion blur %s\n", on ? "on" : "off");
         break;
     }
     case Command::vsync: {
@@ -2115,6 +2126,9 @@ bool open_window(bool fullscreen) {
     // the picture shape: --widescreen, else the 'widescreen' line of keys.ini (the quick menu switches it while the game runs)
     if (!ps2::g_options.widescreen && g_keys.widescreen == 1) ps2::g_options.widescreen = true;
     if (ps2::g_options.widescreen) std::fprintf(stderr, "[video] picture shape 16:9\n");
+    // motion blur: --no-motion-blur, else the 'motion_blur' line of keys.ini (the quick menu switches it while the game runs)
+    if (ps2::g_options.motion_blur && g_keys.motion_blur == 0) ps2::g_options.motion_blur = false;
+    if (!ps2::g_options.motion_blur) std::fprintf(stderr, "[video] motion blur off\n");
     // the 'vsync' and 'show_fps' lines (the quick menu switches both while the game runs)
     ps2::g_options.vsync = g_keys.vsync;
     ps2::g_options.fps_counter = g_keys.fps_counter;

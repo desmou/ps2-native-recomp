@@ -38,6 +38,7 @@ struct Config {
     int fps = -1;              // the rate to show (0: the game's own; 120, 180, 240: with pictures made between the game's), -1 when the file has no 'fps' line
     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
     int widescreen = -1;       // the picture shape: 1 16:9, 0 4:3, -1 when the file has no 'widescreen' line
+    int motion_blur = -1;      // motion blur: 1 on, 0 off, -1 when the file has no 'motion_blur' line
     int stick_deadzone = 0;    // percent (0 to 50) of a controller stick's push that counts as no push, before the game's own dead zone
     int fps_counter = 0;       // on the screen: 0 nothing, 1 the frame rates, 2 the rates and a graph of frame times ('show_fps')
     int vsync = 0;             // 0 fast, 1 on, 2 off (ps2/video.hpp, set_vsync)
@@ -64,6 +65,8 @@ std::string with_sharp_2d(const std::string &file_text, int sharp);
 const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
 // the same for the 'widescreen' line (the quick menu's picture shape: on is 16:9, off is 4:3)
 std::string with_widescreen(const std::string &file_text, bool on);
+// the same for the 'motion_blur' line (the quick menu's motion blur: on or off)
+std::string with_motion_blur(const std::string &file_text, bool on);
 // the same for the 'stick_deadzone', 'show_fps' and 'vsync' lines
 std::string with_stick_deadzone(const std::string &file_text, int percent);
 std::string with_fps_counter(const std::string &file_text, int counter);
