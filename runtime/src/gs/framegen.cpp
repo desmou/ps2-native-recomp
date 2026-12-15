@@ -529,6 +529,12 @@ void add_prim_slow(std::uint32_t prim, int needed) {
     }
 }
 
+void placed_slow(const Vertex *q, int needed) {
+    Recorder &r = g_rec;
+    for (int i = 0; i < needed && i < 3; ++i)
+        if (r.q[i] != kNone && r.q[i] < r.pic.verts.size()) r.pic.verts[r.q[i]].x = static_cast<float>(static_cast<int>(q[i].x) - r.ofx) * 0.0625f;
+}
+
 void rotate_slow(std::uint32_t prim) {
     Recorder &r = g_rec;
     switch (prim) {

@@ -86,6 +86,7 @@ bool dump_wanted(std::uint64_t frame);
 void add_vertex_slow(const State &s, int slot);
 void add_prim_slow(std::uint32_t prim, int needed);
 void rotate_slow(std::uint32_t prim);
+void placed_slow(const Vertex *q, int needed);
 inline void add_vertex(const State &s, int slot) {
     if (g_record) [[unlikely]] add_vertex_slow(s, slot);
 }
@@ -94,6 +95,12 @@ inline void add_prim(std::uint32_t prim, int needed) {
 }
 inline void rotate(std::uint32_t prim) {
     if (g_record) [[unlikely]] rotate_slow(prim);
+}
+// The shape just added is drawn at `q`, not where the game put it: the 2D of a widescreen picture, made narrower or moved to an edge of the
+// screen (a status bar). The recorded places follow, so the motion picture has the shape where the picture has it. Recorded where the game
+// put it, a status bar moved to the edge was covered there by the scene's motion and shook with it in the made pictures.
+inline void placed(const Vertex *q, int needed) {
+    if (g_record) [[unlikely]] placed_slow(q, needed);
 }
 
 // The drawing thread, at the end of a picture (the kPresent message): closes the recording of the picture, matches it and says what to do.
