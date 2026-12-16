@@ -125,6 +125,7 @@ std::uint64_t g_frames = 0;
 std::uint64_t g_iop_synced = 0;
 bool g_state_request = false;
 bool g_file_state_request = false;  // the request is for --save-state, not (only) for a key
+std::string g_file_state_path;      // and the file it writes
 bool g_resumed = false;
 std::atomic<int> g_state_operation{0};
 std::mutex g_state_mutex;
@@ -499,7 +500,8 @@ void vblank() {
     schedule(hw::kEventVblankEnd + 100, now() + hblank_cycles() * 22u, [] { iop::vblank(false); });
     kernel::on_vblank_start();
     if (g_options.max_frames && g_frames >= g_options.max_frames) halt("frame limit reached");
-    if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
+    for (const auto &[frame, path] : g_options.save_states)
+        if (frame && g_frames == frame) g_state_request = g_file_state_request = true, g_file_state_path = path;
     if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
     schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
 }
@@ -1479,7 +1481,7 @@ int run() {
             g_state_request = false;
             if (g_file_state_request) {
                 g_file_state_request = false;
-                save_state(g_options.save_state_path);
+                save_state(g_file_state_path);
             }
             quick::service();
         }
