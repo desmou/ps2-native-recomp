@@ -141,7 +141,10 @@ std::uint32_t g_middle = 0; // status pieces this frame left in the middle (a me
 std::uint32_t g_min_3d = kMin3d;
 // "hud_fills": in a frame of play, a shape with no texture that lies inside a status bar element goes to the same side as the element.
 // Galerians: Ash fills its HP and AP bars with untextured gradient strips between the textured frames of its status display; left in
-// the middle they would stay behind when the frames move to the right edge.
+// the middle they would stay behind when the frames move to the right edge. Such a shape within the rows a hud_page names does not decide
+// whether a frame is one of play, and drawn before anything decided it, it goes with the status bar element of the frame before
+// that holds it: Mega Man X7 fills its life and weapon bars before it draws their frames, so its first 2D shape of every frame of
+// play was an untextured strip, and every frame counted as a menu's.
 bool g_fills = false;
 bool g_play_last = false;  // the frame before drew status bars (hud_edges)
 // "wrap_tiles <first page> <last page> <period> <tile width> <tile height>": a background of tiles that repeats every <period> pixels
@@ -274,6 +277,13 @@ bool outside_rows(std::int32_t top, std::int32_t bottom) {
     for (const Rule &r : g_rules)
         if (bottom >= r.top && top <= r.bottom) return false;
     return true;
+}
+
+// hud_fills: whether rows top..bottom lie within the rows of a hud_page that names rows
+bool in_rows(std::int32_t top, std::int32_t bottom) {
+    for (const Rule &r : g_rules)
+        if (r.top != INT32_MIN && top >= r.top && bottom <= r.bottom) return true;
+    return false;
 }
 
 // The pieces of the frame that ended, grouped: pieces closer than a few pixels make one element.
@@ -450,8 +460,11 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
         std::uint32_t u0 = ~0u, u1 = 0, v0 = ~0u, v1 = 0;
         for (int i = 0; i < needed; ++i)
             u0 = std::min(u0, s.queue[i].u), u1 = std::max(u1, s.queue[i].u), v0 = std::min(v0, s.queue[i].v), v1 = std::max(v1, s.queue[i].v);
-        std::fprintf(stderr, "[wide2d] f%llu %s: prim %u x %d-%d y %d-%d uv %u-%u,%u-%u fbp %X fbw %u tbp %X cbp %X psm %u tbw %u cpsm %u csa %u attr %llX path %d scene %X\n", static_cast<unsigned long long>(frame_count()),
-                     why ? why : g_on ? "narrowed" : "left (4:3 picture)", prim, lo / 16, hi / 16, top / 16, bottom / 16, u0 / 16, u1 / 16, v0 / 16, v1 / 16, fbp, fbw, tbp,
+        std::uint32_t z0 = ~0u, z1 = 0;
+        for (int i = 0; i < needed; ++i) z0 = std::min(z0, s.queue[i].z), z1 = std::max(z1, s.queue[i].z);
+        std::fprintf(stderr, "[wide2d] f%llu %s: prim %u x %d-%d y %d-%d uv %u-%u,%u-%u z %X-%X ztst %u fbp %X fbw %u tbp %X cbp %X psm %u tbw %u cpsm %u csa %u attr %llX path %d scene %X\n", static_cast<unsigned long long>(frame_count()),
+                     why ? why : g_on ? "narrowed" : "left (4:3 picture)", prim, lo / 16, hi / 16, top / 16, bottom / 16, u0 / 16, u1 / 16, v0 / 16, v1 / 16, z0, z1,
+                     ((c.test >> 16) & 1u) ? static_cast<unsigned>((c.test >> 17) & 3u) : 9u, fbp, fbw, tbp,
                      static_cast<unsigned>((c.tex0 >> 37) & 0x3FFFu), static_cast<unsigned>((c.tex0 >> 20) & 0x3Fu), static_cast<unsigned>((c.tex0 >> 14) & 0x3Fu),
                      static_cast<unsigned>((c.tex0 >> 51) & 0xFu), static_cast<unsigned>((c.tex0 >> 56) & 0x1Fu), static_cast<unsigned long long>(attr), trace::g_path, g_scene);
     }
@@ -480,7 +493,9 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
     const bool label = !hud_piece && ((textured && !hud::g_labels.empty() &&
                                        hud::piece(tbp, tbw, psm, shape_box, texels, hud::g_labels)) ||
                                       (hud::g_labels_outside && hud::outside_rows(top / 16, bottom / 16)));
-    if (hud::g_frame < 0 && !label) {
+    // hud_fills: an untextured shape in the status bars' rows does not decide the frame
+    const bool fill = !textured && hud::g_fills && hud::in_rows(top / 16, bottom / 16);
+    if (hud::g_frame < 0 && !label && !fill) {
         hud::g_frame = hud_piece ? 1 : 0;
         if (!hud_piece)
             std::snprintf(hud::g_menu_by, sizeof hud::g_menu_by, "prim %u x %d-%d y %d-%d tbp %X%s texels %d-%d", prim, lo / 16, hi / 16, top / 16, bottom / 16, tbp,
@@ -495,7 +510,8 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
         ++(anchor < 0 ? hud::g_moved_left : hud::g_moved_right);
     }
     bool fill_left = false;
-    if (!textured && hud::g_fills && hud::g_frame == 1 && hud::holds({lo / 16, hi / 16, top / 16, bottom / 16}, static_cast<std::int32_t>(width), fill_left)) {
+    if (!textured && hud::g_fills && (hud::g_frame == 1 || (fill && hud::g_frame < 0 && hud::g_play_last)) &&
+        hud::holds({lo / 16, hi / 16, top / 16, bottom / 16}, static_cast<std::int32_t>(width), fill_left)) {
         anchor = fill_left ? -1 : 1;
         ++(anchor < 0 ? hud::g_moved_left : hud::g_moved_right);
     }
