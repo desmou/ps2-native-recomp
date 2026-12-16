@@ -111,6 +111,11 @@ std::vector<Rule> g_rules;                   // empty: no hud.txt (or nothing in
 // damage numbers over the enemy it hit and the words of what Rion picks up from its font page, before its status display, and every
 // frame with one was taken for a menu's, which put the status display back in the middle while the label showed.
 std::vector<Rule> g_labels;
+// "scene_page <page> [tbw <width>] [rows <top> <bottom>] [texels <top> <bottom>]": 2D from that page is part of the 3D scene: it keeps
+// the place the game gave it, as depth_tested_is_3d_below's shapes do, and does not decide whether a frame is one of play. Mega Man X7
+// draws the lock-on marks around its targets so, at the very front (depth FFFFFFFF, past any depth bound) and before its status
+// display: narrowed, they slid off their targets toward the middle, and the status display jumped to the middle while one showed.
+std::vector<Rule> g_scene_pages;
 // "labels_outside_hud_rows": the same for any 2D lying wholly above or below the rows of every hud_page (the names of what Rion picks up,
 // the room's name): only 2D where the status display lies decides. Galerians: Ash shows no menu over its 3D (its Serum menu is a flat
 // screen), so labels the game draws first, wherever they are, made its status display jump.
@@ -132,6 +137,9 @@ bool g_depth_world = false;
 // depth (about D00), placed by the game with its widened projection. Narrowed, the markers slid toward the middle, off the enemy; and
 // drawn before the status display they were the first 2D of the frame, which made every frame with them one of a menu: the status
 // display jumped back to the middle while they showed. Its status display also hides at times in play, so this does not wait for one.
+// Only a shape drawn into the buffer of the 3D scene counts: Mega Man X7 draws its effects in the scene at their depth (its shields
+// about 9FE) and its status display at FFFE, but also the layers of its title, option and briefing screens depth tested (at 0, 400 and
+// 8000), into a buffer with no 3D. Counted as 3D, they made those 2D screens 16:9 pictures, stretched.
 std::uint32_t g_depth_world_below = 0;
 std::uint32_t g_world = 0;  // shapes it kept this frame (PS2_WIDE2D_LOG)
 char g_menu_by[96] = {};    // the shape that made this frame a menu's (PS2_WIDE2D_LOG=2)
@@ -215,7 +223,7 @@ void load() {
             std::istringstream in(std::string(line).substr(0, std::string(line).find('#')));
             for (std::string w; in >> w;) words.push_back(w);
         }
-        if (words.size() < 2 || (words[0] != "hud_page" && words[0] != "label_page")) continue;
+        if (words.size() < 2 || (words[0] != "hud_page" && words[0] != "label_page" && words[0] != "scene_page")) continue;
         const std::string &word = words[0];
         Rule r{static_cast<std::uint32_t>(std::strtoul(words[1].c_str(), nullptr, 16)) & 0x3FFFu, 0u};
         const auto is_number = [&](std::size_t i) {
@@ -238,7 +246,7 @@ void load() {
             else if (key == "follows" && word == "hud_page") r.follows = true, ++i;
             else good = false;
         }
-        if (good) (word == "label_page" ? g_labels : g_rules).push_back(r);
+        if (good) (word == "label_page" ? g_labels : word == "scene_page" ? g_scene_pages : g_rules).push_back(r);
         else std::fprintf(stderr, "[wide2d] %s: not understood, left out: %s", path.c_str(), line);
     }
     std::fclose(f);
@@ -257,6 +265,8 @@ void load() {
     };
     for (const Rule &r : g_labels)
         std::fprintf(stderr, "[wide2d] %s: 2D from %s is a label in the scene: it does not make a frame a menu's\n", path.c_str(), describe(r).c_str());
+    for (const Rule &r : g_scene_pages)
+        std::fprintf(stderr, "[wide2d] %s: 2D from %s is part of the 3D scene and keeps its place\n", path.c_str(), describe(r).c_str());
     for (const Rule &r : g_rules)
         std::fprintf(stderr, "[wide2d] %s: in widescreen the status bars of %s go to the sides\n", path.c_str(), describe(r).c_str());
 }
@@ -349,7 +359,7 @@ void frame_start() {
                 std::fprintf(stderr, "[wide2d] f%llu 3D %u, 2D %u (narrowed %u, status bars to the left %u, right %u), copies and backdrops %u: %s%s%s%s\n",
                              static_cast<unsigned long long>(frame_count()), g_3d, g_2d, g_squeezed, hud::g_moved_left, hud::g_moved_right, g_other,
                              g_flat ? "4:3 (no 3D)" : "16:9", hud::g_frame == 0 ? (log_every == 1 ? (std::string(", a menu by ") + hud::g_menu_by).c_str() : ", a menu") : "",
-                             hud::g_world ? (", " + std::to_string(hud::g_world) + " kept by their depth").c_str() : "",
+                             hud::g_world ? (", " + std::to_string(hud::g_world) + " kept in the scene").c_str() : "",
                              hud::g_middle ? (", " + std::to_string(hud::g_middle) + " status pieces in the middle").c_str() : "");
         }
     } else {
@@ -411,7 +421,7 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
     }
     const bool vector_unit = trace::g_path == 1;
     bool world = false;  // depth_tested_is_3d_below
-    if (depth && !vector_unit && !perspective && hud::g_depth_world_below && prim != 0) {
+    if (depth && !vector_unit && !perspective && hud::g_depth_world_below && prim != 0 && scene_buffer(fbp)) {
         world = true;
         for (int i = 0; i < needed && world; ++i) world = s.queue[i].z < hud::g_depth_world_below;
         hud::g_world += world;
@@ -489,6 +499,13 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
     const std::uint32_t tbw = static_cast<std::uint32_t>(c.tex0 >> 14) & 0x3Fu, psm = static_cast<std::uint32_t>(c.tex0 >> 20) & 0x3Fu;
     const hud::Box shape_box{lo / 16, hi / 16, top / 16, bottom / 16};
     const bool hud_piece = textured && !hud::g_rules.empty() && hud::piece(tbp, tbw, psm, shape_box, texels);
+    // scene_page: part of the 3D scene, placed by the game; it keeps its place and decides nothing
+    if (!hud_piece && textured && !hud::g_scene_pages.empty() && hud::piece(tbp, tbw, psm, shape_box, texels, hud::g_scene_pages)) {
+        if (log_this) [[unlikely]]
+            std::fprintf(stderr, "[wide2d] f%llu   (the shape above is part of the scene: kept where it is)\n", static_cast<unsigned long long>(frame_count()));
+        ++hud::g_world;
+        return s.queue;
+    }
     // label_page: a label in the scene does not decide it
     const bool label = !hud_piece && ((textured && !hud::g_labels.empty() &&
                                        hud::piece(tbp, tbw, psm, shape_box, texels, hud::g_labels)) ||
