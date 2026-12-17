@@ -1,11 +1,12 @@
 # desmou/ps2-native-recomp
 
 A fork of [exoteric33/ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) that carries the changes made
-while porting three games with it:
+while porting four games with it:
 
 - [Mega Man X8 Recomp](https://github.com/desmou/MMX8Recomp)
 - [Contra: Shattered Soldier Recomp](https://github.com/desmou/CSSRecomp)
 - [Galerians: Ash Recomp](https://github.com/desmou/GARecomp)
+- [Mega Man X7 Recomp](https://github.com/desmou/MMX7Recomp)
 
 ## Branches
 
