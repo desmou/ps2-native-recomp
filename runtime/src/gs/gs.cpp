@@ -77,6 +77,7 @@ bool g_watch = false;  // widescreen, no film: count this frame's primitives (th
 bool g_on = false;     // ... and the picture is wider than 4:3: make the 2D narrower
 float g_narrowing = 0.75f;  // ... by this much (4:3 over the picture shape), for the whole frame
 std::uint32_t g_3d = 0, g_2d = 0, g_squeezed = 0, g_other = 0;
+std::uint32_t g_3d_kept = 0;  // depth_tested_is_3d_below's shapes this frame: 3D only beside other 3D (see there)
 int g_flat_run = 0;
 bool g_flat = false;
 std::uint32_t g_targets[4] = {~0u, ~0u, ~0u, ~0u};  // the last buffers drawn into (blocks), the newest first
@@ -139,7 +140,10 @@ bool g_depth_world = false;
 // display jumped back to the middle while they showed. Its status display also hides at times in play, so this does not wait for one.
 // Only a shape drawn into the buffer of the 3D scene counts: Mega Man X7 draws its effects in the scene at their depth (its shields
 // about 9FE) and its status display at FFFE, but also the layers of its title, option and briefing screens depth tested (at 0, 400 and
-// 8000), into a buffer with no 3D. Counted as 3D, they made those 2D screens 16:9 pictures, stretched.
+// 8000), into a buffer with no 3D. Counted as 3D, they made those 2D screens 16:9 pictures, stretched. They count as 3D only in a
+// frame with other 3D: the scene's buffer is remembered after its 3D stops, and Mega Man X7's menu after a stage, which draws into
+// that buffer every other frame a few shapes depth tested at 0, was a 16:9 picture whose boxes were narrowed only every other
+// frame, so they jumped sideways. (A scene fading in, with a few shapes in perspective beside them, still counts them.)
 std::uint32_t g_depth_world_below = 0;
 std::uint32_t g_world = 0;  // shapes it kept this frame (PS2_WIDE2D_LOG)
 char g_menu_by[96] = {};    // the shape that made this frame a menu's (PS2_WIDE2D_LOG=2)
@@ -346,6 +350,7 @@ void frame_start() {
     static const char *log_value = std::getenv("PS2_WIDE2D_LOG");
     static const bool log = log_value != nullptr;
     static const std::uint64_t log_every = log && std::atoi(log_value) >= 2 ? 1 : 30;  // PS2_WIDE2D_LOG=2: every frame
+    if (g_3d) g_3d += g_3d_kept;
     if (g_watch) {
         if (g_3d >= hud::g_min_3d) {
             g_flat_run = 0;
@@ -376,7 +381,7 @@ void frame_start() {
     g_watch = ps2::picture_widened() && !ps2::film_playing();
     g_on = g_watch && !g_flat;
     g_narrowing = ps2::picture_narrowing();
-    g_3d = g_2d = g_squeezed = g_other = 0;
+    g_3d = g_2d = g_squeezed = g_other = g_3d_kept = 0;
     hud::load();
     if (hud::g_frame == 1) hud::group();
     else if (hud::g_frame == 0) hud::g_elements.clear(), hud::g_pieces.clear();
@@ -427,7 +432,8 @@ const Vertex *look(const State &s, std::uint32_t prim, int needed, Vertex *out) 
         hud::g_world += world;
     }
     if (perspective || world || (depth && (vector_unit || (hud::g_depth_world && (hud::g_play_last || hud::g_moved_left + hud::g_moved_right > 0)))) || prim == 0) {
-        g_3d += prim != 0;
+        g_3d += prim != 0 && !world;
+        g_3d_kept += world;
         return s.queue;
     }
     ++g_2d;
