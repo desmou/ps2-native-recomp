@@ -2088,6 +2088,10 @@ bool open_window(bool fullscreen) {
     g_beep_on = no_beep.empty() || no_beep == "0";
     g_pad_log = !pad_log.empty() && pad_log != "0";
     if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    // A Nintendo controller's buttons by their place, as every other controller's: SDL2 names them by their letters unless told
+    // otherwise, so the Switch's A (on the right) came as SDL's A (Cross) while the button prompts, which follow the places, showed
+    // B for Cross (MMX8Recomp issue 1). The variable of the same name still wins.
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
 #ifdef _WIN32
     // A screen set to 150 % or 175 % (the usual for 4K): without these Windows gives the program a surface of the scaled-down size and
     // stretches it, so the picture never has the screen's own pixels. With them the window keeps its size on the screen (SDL counts
