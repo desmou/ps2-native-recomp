@@ -633,7 +633,7 @@ float narrowing_wanted() {
 std::uint32_t widescreen_scale(std::uint32_t bits) {
     const float k = narrowing_wanted();
     if (g_scale_used.exchange(k, std::memory_order_relaxed) != k && k < 1.0f && k != 0.75f)
-        std::fprintf(stderr, "[video] picture shape %.3f:1 (ultrawide)\n", 4.0 / (3.0 * k));
+        std::fprintf(stderr, "[video] aspect ratio %.3f:1 (ultrawide)\n", 4.0 / (3.0 * k));
     float value;
     std::memcpy(&value, &bits, 4);
     value *= k;

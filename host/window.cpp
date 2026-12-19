@@ -923,12 +923,12 @@ void cycle_look(int step = 1) {
     g_look = (g_look + step + keymap::kLookCount) % keymap::kLookCount;
     g_keys.look = g_look;
     apply_video_options();
-    g_notice_text = std::string("Picture look (F2): ") + keymap::look_name(g_look);
+    g_notice_text = std::string("Scaling filter (F2): ") + keymap::look_name(g_look);
     g_notice_until = SDL_GetTicks() + 4000;
     refresh_title();
-    std::fprintf(stderr, "[video] picture look %d: %s\n", g_look, keymap::look_name(g_look));
+    std::fprintf(stderr, "[video] scaling filter %d: %s\n", g_look, keymap::look_name(g_look));
     if (g_look_forced) return;
-    rewrite_keys_file([](const std::string &t) { return keymap::with_look(t, g_look); }, "look");
+    rewrite_keys_file([](const std::string &t) { return keymap::with_look(t, g_look); }, "scaling filter");
 }
 
 // --- the quick menu ---
@@ -1163,8 +1163,8 @@ void menu_command(quickmenu::Command c, int step) {
         g_scale_now = g_scale_next = (static_cast<int>(ps2::video_scale()) - 1 + step + kMaxScale) % kMaxScale + 1;
         ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_next));
         g_keys.scale = g_scale_next;
-        rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
-        set_notice("Resolution " + std::to_string(g_scale_next) + "x" + (g_scale_locked ? " (PS2_SCALE still sets the next start)" : ""));
+        rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "internal resolution");
+        set_notice("Internal resolution " + std::to_string(g_scale_next) + "x" + (g_scale_locked ? " (PS2_SCALE still sets the next start)" : ""));
         std::fprintf(stderr, "[menu] resolution switched live to %dx\n", g_scale_next);
         break;
     case Command::fps: {
@@ -1193,7 +1193,7 @@ void menu_command(quickmenu::Command c, int step) {
         ps2::g_options.ultrawide = shape == 2;
         ps2::g_options.widescreen = wide;
         g_keys.widescreen = shape;
-        rewrite_keys_file([shape](const std::string &t) { return keymap::with_widescreen(t, shape); }, "picture shape");
+        rewrite_keys_file([shape](const std::string &t) { return keymap::with_widescreen(t, shape); }, "aspect ratio");
         g_tex_w = g_tex_h = 0;  // (the SDL renderer sets its picture shape again)
         // a plain window takes the new shape around the same height (ultrawide takes the window's); full screen and a maximized window
         // stay as they are
@@ -1204,8 +1204,8 @@ void menu_command(quickmenu::Command c, int step) {
         }
         // a game that scales its projection takes a new shape when it next sets up its camera (a cut, another room)
         const std::string when = ps2::ultrawide_possible() ? " (from the next change of camera)" : "";
-        set_notice((shape == 2 ? "Picture shape ultrawide (fills the window)" : wide ? "Picture shape 16:9 (widescreen)" : "Picture shape 4:3") + when);
-        std::fprintf(stderr, "[menu] picture shape %s\n", shape == 2 ? "ultrawide" : wide ? "16:9" : "4:3");
+        set_notice((shape == 2 ? "Aspect ratio: ultrawide (fills the window)" : wide ? "Aspect ratio: widescreen (16:9)" : "Aspect ratio: original (4:3)") + when);
+        std::fprintf(stderr, "[menu] aspect ratio %s\n", shape == 2 ? "ultrawide" : wide ? "16:9" : "4:3");
         break;
     }
     case Command::motion_blur: {
@@ -1748,7 +1748,7 @@ void show_speed() {
     const int cur_scale = static_cast<int>(ps2::video_scale());
     if (cur_scale != g_scale_now) {
         g_scale_now = g_scale_next = g_keys.scale = cur_scale;
-        rewrite_keys_file([cur_scale](const std::string &t) { return keymap::with_scale(t, cur_scale); }, "resolution");
+        rewrite_keys_file([cur_scale](const std::string &t) { return keymap::with_scale(t, cur_scale); }, "internal resolution");
     }
     if (!start) {
         start = now;
@@ -2150,7 +2150,7 @@ bool open_window(bool fullscreen) {
     if (!ps2::g_options.widescreen && g_keys.widescreen >= 1) ps2::g_options.widescreen = true;
     if (g_keys.widescreen == 2) ps2::g_options.ultrawide = true;
     if (ps2::g_options.ultrawide) ps2::g_options.widescreen = true;
-    if (ps2::g_options.widescreen) std::fprintf(stderr, "[video] picture shape %s\n", ps2::g_options.ultrawide ? "ultrawide (the window's, up to 32:9)" : "16:9");
+    if (ps2::g_options.widescreen) std::fprintf(stderr, "[video] aspect ratio %s\n", ps2::g_options.ultrawide ? "ultrawide (the window's, up to 32:9)" : "16:9");
     // motion blur: --no-motion-blur, else the 'motion_blur' line of keys.ini (the quick menu switches it while the game runs)
     if (ps2::g_options.motion_blur && g_keys.motion_blur == 0) ps2::g_options.motion_blur = false;
     if (!ps2::g_options.motion_blur) std::fprintf(stderr, "[video] motion blur off\n");
