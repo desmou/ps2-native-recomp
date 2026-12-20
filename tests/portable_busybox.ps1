@@ -1,5 +1,6 @@
-# No downloads: checks which BusyBox build scripts\portable.ps1 picks for a Windows build number, and that the
-# "is it installed" check accepts the build that is there only when it is the right one for that Windows.
+# No downloads: checks which BusyBox build scripts\portable.ps1 picks for a Windows build number, where it is fetched
+# from (frippery.org, then this fork's release), and that the "is it installed" check accepts the build that is there
+# only when it is the right one for that Windows.
 # PS2_PORTABLE_WINBUILD fakes the build number (the plain build is for Windows 10 before 1903, build 18362).
 #   powershell -ExecutionPolicy Bypass -File tests\portable_busybox.ps1      prints "portable busybox: 0 failed"
 
@@ -16,11 +17,11 @@ $plain = '07bb1e5b095b00d68a695481f9240879f33c5724b40aa2308f999d54ed78f075'
 function Get-Pick([string]$build) {
     $code = "`$env:PS2_PORTABLE_WINBUILD = '$build'; . '$script' -Dir '$work'; " +
             "`$b = `$tools | Where-Object { `$_.Name -eq 'busybox' }; " +
-            "`$b.File + ' ' + `$b.Sha256 + ' ' + `$b.Size + ' ' + `$b.Url + ' ' + [bool](Is-Installed `$b)"
+            "`$b.File + ' ' + `$b.Sha256 + ' ' + `$b.Size + ' ' + `$b.Url + ' ' + [bool](Is-Installed `$b) + ' ' + (`$b.Mirrors -join ',')"
     $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $code
     if ($LASTEXITCODE -ne 0) { throw "portable.ps1 failed for build $build" }
     $parts = ([string]$out).Trim() -split ' '
-    @{ File = $parts[0]; Sha256 = $parts[1]; Size = $parts[2]; Url = $parts[3]; Installed = $parts[4] }
+    @{ File = $parts[0]; Sha256 = $parts[1]; Size = $parts[2]; Url = $parts[3]; Installed = $parts[4]; Mirrors = $parts[5] }
 }
 
 try {
@@ -41,6 +42,8 @@ try {
         Check ($pick.Sha256 -eq $hash) "build ${build}: hash $($pick.Sha256)"
         Check ($pick.Size -eq $size) "build ${build}: size $($pick.Size)"
         Check ($pick.Url -eq "https://frippery.org/files/busybox/$file") "build ${build}: url $($pick.Url)"
+        Check ($pick.Mirrors -eq "https://github.com/desmou/ps2-native-recomp/releases/download/busybox-FRP-6075-g169694ebd/$file") `
+            "build ${build}: mirror $($pick.Mirrors)"
         Check ($pick.Installed -eq [string]($hash -eq $unicode)) "build ${build}: Unicode build installed counts as $($pick.Installed)"
         # installed: the plain build
         Set-Content -LiteralPath $marker -Value "$plain $applets" -Encoding ASCII
