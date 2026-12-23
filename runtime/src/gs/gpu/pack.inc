@@ -9,9 +9,10 @@
 // - The room is g_room words; the pictures that were not drawn for longest leave when it is full, never one of the last kKeep pictures.
 // - Not replaced: textures the GS drew itself or copied inside graphics memory, and ones the game gives smaller levels of its own.
 //
-// ps2::g_options.texture_pack turns it on and off while the game runs. For tests: PS2_TEXTURES=<folder> (instead of "textures" beside the
-// memory card), PS2_TEXTURES_WAIT=1 (every picture asked for is there at the next picture of the game, so runs are repeatable),
-// PS2_TEXTURES_SHIFT=0..3 (the largest size kept, 2^n times the game's texture), PS2_TEXTURES_LOG=<file> (the name of every texture looked up).
+// ps2::g_options.texture_pack turns it on and off while the game runs. For tests: PS2_TEXTURES=<folder> (instead of "textures" beside
+// keys.ini), PS2_TEXTURES_WAIT=1 (every picture asked for is there at the next picture of the game, so runs are repeatable),
+// PS2_TEXTURES_SHIFT=0..3 (the largest size kept, 2^n times the game's texture), PS2_TEXTURES_LOG=<file> (the name of every texture looked up),
+// PS2_TEXTURES_ROOM=<KB> (this much graphics memory instead).
 namespace pack {
 
 constexpr std::uint32_t kNone = 0xFFFFFFFFu;
@@ -34,6 +35,7 @@ std::unordered_map<std::uint64_t, int> g_known;          // what is drawn (its m
 std::unordered_map<std::uint64_t, std::uint64_t> g_texels;  // memory's identity and region -> hash of the texels
 std::map<std::uint32_t, std::uint32_t> g_free;           // free room: offset -> words
 std::uint64_t g_base = 0, g_room = 0;                    // the pack's part of the decoded buffer, in words
+std::uint64_t g_room_wanted = kRoomWords;
 std::uint64_t g_tick = 0;
 bool g_on = false, g_wait = false;
 std::FILE *g_log = nullptr;
@@ -339,7 +341,7 @@ void make_room() {
     WGPULimits limits = WGPU_LIMITS_INIT;
     wgpuDeviceGetLimits(g_device, &limits);
     const std::uint64_t most = std::min<std::uint64_t>({limits.maxStorageBufferBindingSize / 4, limits.maxBufferSize / 4, 1ull << 28});  // word 24 has 28 bits
-    for (std::uint64_t room = kRoomWords; room >= kLeastWords; room /= 2)
+    for (std::uint64_t room = g_room_wanted; room >= std::min(kLeastWords, g_room_wanted); room /= 2)
         if (g_base + room <= most && resize(room)) {
             std::fprintf(stderr, "[textures] texture pack on: %zu pictures, up to %llu MB of graphics memory\n", g_pack->size(), static_cast<unsigned long long>(room >> 18));
             return;
@@ -368,6 +370,7 @@ bool init(std::uint64_t base) {
     ps2::g_options.texture_pack_files = static_cast<int>(g_pack->size());
     g_slots.assign(g_pack->size(), Slot{});
     g_wait = os::env("PS2_TEXTURES_WAIT") == "1";
+    if (const std::string kb = os::env("PS2_TEXTURES_ROOM"); !kb.empty()) g_room_wanted = std::clamp<std::uint64_t>(static_cast<std::uint64_t>(std::max(1, std::atoi(kb.c_str()))) * 256, 256, kRoomWords);
     if (const std::string log = os::env("PS2_TEXTURES_LOG"); !log.empty()) g_log = os::open(log, "wb");
     // the copy of graphics memory from the start on, also while the setting is off: a texture may be uploaded once and drawn for hours
     g_pack_mirror = true;

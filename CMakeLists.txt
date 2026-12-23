@@ -387,6 +387,15 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2gscopytest PRIVATE synchronization)
     endif()
+    # texture packs drawn: regions, formats, the setting off and on (needs a graphics chip, no game): ninja ps2texpackdrawtest && PS2_GS=gpu PS2_SCALE=4 ./ps2texpackdrawtest
+    if(NOT EMSCRIPTEN AND EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
+        add_executable(ps2texpackdrawtest EXCLUDE_FROM_ALL tests/texpack_draw.cpp)
+        target_include_directories(ps2texpackdrawtest PRIVATE runtime/src)
+        target_link_libraries(ps2texpackdrawtest PRIVATE ps2runtime)
+        if(WIN32)
+            target_link_libraries(ps2texpackdrawtest PRIVATE synchronization)
+        endif()
+    endif()
     # the four-lane VU0 macro helpers the recompiler calls against the one-lane ones, and the flag liveness that goes with
     # them (headers and the decoder only, no game needed): ninja ps2vu0inlinetest && ./ps2vu0inlinetest [rounds]
     add_executable(ps2vu0inlinetest EXCLUDE_FROM_ALL tests/vu0_inline.cpp recomp/r5900.cpp)
