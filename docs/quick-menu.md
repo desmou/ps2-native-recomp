@@ -24,7 +24,7 @@ values. What a key did is shown over the picture for two seconds, a failure for 
 `host/quickmenu_table.inc` has every setting: its tab, name, line in `keys.ini`, default, choices and description. The names,
 the words and the values are the launcher's; a game's own test can read this file and compare them.
 
-Motion blur, Free camera and Texture pack do something in some games only. A game says which it has, and in which words, in
+Motion blur, Free camera, Texture pack and Infinite health do something in some games only. A game says which it has, and in which words, in
 `menu.txt` in its game folder (the folder given with `--game-dir`):
 
 ```
@@ -39,9 +39,36 @@ motion_blur | Motion blur | on = On (blended, as on a TV) | off = Off (sharp mot
 
 Ultrawide is among the aspect ratios only when the game's patch allows it, and the HDR settings only on Windows.
 
+## Cheats
+
+Gameplay's last row but one opens the **Cheats** page: Infinite health, a setting like the others (`infinite_health` in
+`keys.ini`, off by default, `--infinite-health` for one run), then a row for each thing the game unlocks for a secret button
+code. A game says where its own are in `cheats.txt` in its game folder; without the file there is no page. Numbers are
+hexadecimal, `#` starts a comment:
+
+```
+# where each character's health is: the health now and its most, 32-bit words
+infinite_health | 0064E14C 0064E150 | 0064E35C 0064E360
+# where the game takes its codes: what to tell the player elsewhere, then what holds there (address and value; :1 a byte)
+screen | Only while the title screen says Press Start. | 0064D164 0 | 0064D288:1 1
+# name | buttons, one after another | what holds once the game took the code | what the row says
+unlock | Black Zero | l1 l1 r1 r1 l1 l1 l1 l1 | 0064C956:1 1 | Zero's black armor, for the next game you start.
+```
+
+- **Infinite health** sets a health that is below its most back to it, once a frame, before the game's next one. It never
+  touches a health of 0, so what ends a life at once still does, and it does not hold the game's own program: nothing is
+  translated differently. The setting is offered only when the file has the line.
+- **An unlock** closes the menu and presses the code's buttons for the player (3 frames down, 3 up; the player's own do not
+  reach the game meanwhile). Then the program looks whether the game took it: "Black Zero: unlocked", or what went wrong.
+  Outside the `screen` the rows are dimmed, with its words as the reason.
+- What a game unlocks may end up in its save. Before the first one the memory card is copied to
+  `<card>.backups/<card>.before-unlocks.ps2`, which is made once and never replaced; if that fails, no code is entered.
+
 ## Checking it
 
-`ninja ps2menutest` builds a test that needs no game: moving, changing, asking twice, the pages, `menu.txt`, the mouse, that
+`ninja ps2menutest` builds a test that needs no game: moving, changing, asking twice, the pages, the cheats, `menu.txt`, the mouse, that
 every choice is a value `keys.ini` knows, that the font has every character, and that the panel fits from 960 x 720 to
-3840 x 2160. `ps2menutest <folder>` also writes pictures of the panel there. `ps2padtest` opens and closes the menu with a
+3840 x 2160. `ps2menutest <folder>` also writes pictures of the panel there. `ps2cheatstest` reads
+`cheats.txt` and plays a made-up game: the refill, the presses, a code taken, refused and interrupted, the card's copy.
+`ps2padtest` opens and closes the menu with a
 controller.
